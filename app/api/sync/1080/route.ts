@@ -4,7 +4,7 @@ import { runMotion1080Sync } from "@/lib/sync/motion1080Sync";
 import { staffOrServerAuthorized } from "@/lib/routeAuth";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 function serviceClient() {
   return createClient(

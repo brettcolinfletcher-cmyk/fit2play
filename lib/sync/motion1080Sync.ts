@@ -94,16 +94,50 @@ function normalizeSide(side: unknown): string | null {
   return null;
 }
 
+// session_date is a DATE column. Converting to UTC put any session done before
+// 8am Perth time on the previous day, so keep the local date instead: 1080
+// timestamps carry their own offset (e.g. "2026-11-29T07:15:06+08:00"), so the
+// date part is already local. Anything else is read as Perth time.
+const PERTH_DATE = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Australia/Perth",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 function tsToDate(ts: unknown): string {
-  if (typeof ts === "number") {
-    const ms = ts > 1e12 ? ts : ts * 1000;
-    return new Date(ms).toISOString();
-  }
   if (typeof ts === "string") {
+    if (/^\d{4}-\d{2}-\d{2}T[^Z]*[+-]\d{2}:?\d{2}$/.test(ts.trim())) return ts.trim().slice(0, 10);
     const d = new Date(ts);
-    return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+    return PERTH_DATE.format(Number.isNaN(d.getTime()) ? new Date() : d);
   }
-  return new Date().toISOString();
+  if (typeof ts === "number") {
+    return PERTH_DATE.format(new Date(ts > 1e12 ? ts : ts * 1000));
+  }
+  return PERTH_DATE.format(new Date());
+}
+
+// 1080's public API rate-limits (HTTP 429) when every session is fetched back
+// to back. Space calls out and retry 429s (and 5xx) with backoff, honouring
+// Retry-After when it is sent.
+const MOTION_MIN_GAP_MS = 250;
+const MOTION_MAX_RETRIES = 5;
+let lastMotionCall = 0;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function motionFetch(url: string, init: RequestInit, timeoutMs = 60_000): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const wait = lastMotionCall + MOTION_MIN_GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastMotionCall = Date.now();
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    const retryable = res.status === 429 || res.status >= 500;
+    if (!retryable || attempt >= MOTION_MAX_RETRIES) return res;
+    const ra = Number(res.headers.get("retry-after"));
+    const backoff = Number.isFinite(ra) && ra > 0 ? ra * 1000 : Math.min(2000 * 2 ** attempt, 20_000);
+    await sleep(backoff);
+  }
 }
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -374,10 +408,7 @@ async function fetchTrainingDataWithSamples(
   errors: string[]
 ): Promise<unknown[]> {
   const url = `${MOTION_BASE}/TrainingData/Session/${encodeURIComponent(externalId)}?includeSamples=true`;
-  const tdRes = await fetch(url, {
-    headers,
-    signal: AbortSignal.timeout(60_000),
-  });
+  const tdRes = await motionFetch(url, { headers });
   if (!tdRes.ok) {
     errors.push(`time series ${externalId}: TrainingData HTTP ${tdRes.status}`);
     return [];
@@ -546,7 +577,7 @@ export async function runMotion1080Sync(
 
   try {
     // ── 1. Sync athletes ──────────────────────────────────────────────────────
-    const athletesRes = await fetch(`${MOTION_BASE}/Client`, { headers });
+    const athletesRes = await motionFetch(`${MOTION_BASE}/Client`, { headers });
     if (!athletesRes.ok) {
       throw new Error(`1080 /Client ${athletesRes.status}: ${(await athletesRes.text()).slice(0, 200)}`);
     }
@@ -684,7 +715,7 @@ export async function runMotion1080Sync(
     }
 
     // ── 2. List sessions ──────────────────────────────────────────────────────
-    const listRes = await fetch(`${MOTION_BASE}/Session/Search?take=500`, { headers });
+    const listRes = await motionFetch(`${MOTION_BASE}/Session/Search?take=500`, { headers });
     if (!listRes.ok) {
       throw new Error(`1080 Session/Search ${listRes.status}: ${(await listRes.text()).slice(0, 200)}`);
     }
@@ -736,6 +767,23 @@ export async function runMotion1080Sync(
 
     const athleteIdCache = new Map<string, string>();
 
+    // Existing 1080 sessions. Older sessions that already have a test type are
+    // complete, so their TrainingData/Split are not fetched again (this was
+    // ~280 API calls per run and is what tripped 1080's rate limit). Recent
+    // sessions are still refreshed in case reps were added later.
+    const REFRESH_DAYS = 3;
+    const refreshCutoff = PERTH_DATE.format(new Date(Date.now() - REFRESH_DAYS * 86_400_000));
+    const { data: existingRows } = await supabase
+      .from("sessions")
+      .select("sync_dedupe_key, test_sub_type, session_date")
+      .eq("source", "1080")
+      .not("sync_dedupe_key", "is", null);
+    const completeKeys = new Set(
+      (existingRows ?? [])
+        .filter((r) => r.test_sub_type && String(r.session_date) < refreshCutoff)
+        .map((r) => String(r.sync_dedupe_key))
+    );
+
     // ── 3. Process each session ───────────────────────────────────────────────
     for (const sum of summaries) {
       if (!sum || typeof sum !== "object") continue;
@@ -777,7 +825,6 @@ export async function runMotion1080Sync(
           {
             athlete_id: internalAthleteId,
             test_type: "1080_sprint",
-            test_sub_type: null,
             file_name: null,
             source: "1080",
             external_id: wid,
@@ -797,14 +844,12 @@ export async function runMotion1080Sync(
 
       const sessionId = sess.id as string;
       sessionsProcessed++;
+      if (completeKeys.has(syncDedupeKey) && sessionDate < refreshCutoff) continue;
       processedSessionIds.push(sessionId);
 
       try {
         // ── 3b. Fetch TrainingData (actual metrics) ───────────────────────────
-        const tdRes = await fetch(`${MOTION_BASE}/TrainingData/Session/${wid}`, {
-          headers,
-          signal: AbortSignal.timeout(60_000),
-        });
+        const tdRes = await motionFetch(`${MOTION_BASE}/TrainingData/Session/${wid}`, { headers });
 
         if (!tdRes.ok) {
           errors.push(`session ${wid} TrainingData: HTTP ${tdRes.status}`);
@@ -836,9 +881,10 @@ export async function runMotion1080Sync(
         }
 
         // ── 3c. Fetch Split data ──────────────────────────────────────────────
-        const splitRes = await fetch(
+        const splitRes = await motionFetch(
           `${MOTION_BASE}/Split/Session/${wid}?splitLength=5&includeRawPeaksAndAverages=false`,
-          { headers, signal: AbortSignal.timeout(30_000) }
+          { headers },
+          30_000
         );
 
         if (splitRes.ok) {
