@@ -11,6 +11,8 @@ export type ReportSessionRow = {
   test_type: string | null;
   test_sub_type: string | null;
   source: string | null;
+  /** 1080: every exercise (set) name in the session; test_sub_type is only the first. */
+  exercise_names?: string[] | null;
   /** Phase D: athlete's anatomical leg that started a Left-Right protocol. */
   lr_starting_leg?: "left" | "right" | null;
   /** Phase D-C: when true, swap metrics.side left↔right for this session at read time. */
@@ -250,7 +252,7 @@ export function classify1080Reps(
     } else if (
       /(linear|running)/.test(lbl) &&
       !resisted &&
-      g.dist != null && g.dist >= 3 && g.dist <= 9 &&
+      g.dist != null && g.dist >= 3 && g.dist <= 15 &&
       (g.decel ?? 0) >= 4 &&
       g.time != null && g.time >= 1.2 && g.time <= 4
     ) {
@@ -263,6 +265,21 @@ export function classify1080Reps(
     out.set(k, kind);
   }
   return out;
+}
+
+/**
+ * Which change-of-direction test a set of sessions holds, for labels:
+ * "5-10-5", "5-0-5", or "COD" when it can't be told. Reads every exercise name
+ * in the session (exercise_names), since a session's test_sub_type is only its
+ * first set (e.g. "Running (LR)" for a 30m sprint followed by a 5-10-5 set).
+ */
+export function codTestLabel(sessions: (ReportSessionRow | null | undefined)[]): string {
+  const names = sessions
+    .flatMap((s) => (s ? [...(s.exercise_names ?? []), s.test_sub_type ?? ""] : []))
+    .map((n) => n.toLowerCase());
+  if (names.some((n) => n.includes("5-10-5"))) return "5-10-5";
+  if (names.some((n) => n.includes("5-0-5"))) return "5-0-5";
+  return "COD";
 }
 
 /** Rows belonging only to reps of the given kind (see classify1080Reps). */

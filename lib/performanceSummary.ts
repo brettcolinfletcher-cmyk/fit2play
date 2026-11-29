@@ -1,5 +1,6 @@
 import {
   bucket,
+  codTestLabel,
   formatChartAxisDate,
   is1080Session,
   isLinearSprintSession,
@@ -71,6 +72,8 @@ export const METRIC_REGISTRY: {
   decimals: number;
   direction: Direction;
   defaultTarget: number;
+  /** Label contains "COD", replaced with the test actually done (5-10-5 / 5-0-5). */
+  codTest?: boolean;
 }[] = [
   { id: "cmj_jump_height", categoryId: "cmj", categoryLabel: "CMJ", label: "Jump Height", unit: "cm", decimals: 1, direction: "higher", defaultTarget: 30 },
   { id: "cmj_conc_peak_force", categoryId: "cmj", categoryLabel: "CMJ", label: "Conc. Peak Force", unit: "N", decimals: 0, direction: "higher", defaultTarget: 1500 },
@@ -88,10 +91,16 @@ export const METRIC_REGISTRY: {
   { id: "accel_10m", categoryId: "accel", categoryLabel: "Accel", label: "1080 10m Sprint Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 1.85 },
   // Added Oct 2026. PLACEHOLDER target; set a real one per population in the Targets page.
   { id: "accel_20m", categoryId: "accel", categoryLabel: "Accel", label: "1080 20m Sprint Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 3.1 },
-  { id: "accel_505_max_accel", categoryId: "accel", categoryLabel: "Accel", label: "5-0-5 Max Accel", unit: "m/s²", decimals: 2, direction: "higher", defaultTarget: 5.0 },
-  { id: "decel_cmj_rfd", categoryId: "decel", categoryLabel: "Decel", label: "CMJ Ecc. Decel RFD", unit: "N/s", decimals: 0, direction: "higher", defaultTarget: 4000 },
-  { id: "decel_505_max_decel", categoryId: "decel", categoryLabel: "Decel", label: "1080 5-0-5 Max Decel", unit: "m/s²", decimals: 2, direction: "higher", defaultTarget: 5.0 },
-  { id: "cod_505_total_time", categoryId: "cod", categoryLabel: "Change of Direction", label: "5-0-5 Total Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 2.5 },
+  // COD rows: ids kept from when only 5-0-5 was tested, so saved targets carry over.
+  { id: "accel_505_max_accel", categoryId: "accel", categoryLabel: "Accel", label: "COD Max Accel", unit: "m/s²", decimals: 2, direction: "higher", defaultTarget: 5.0, codTest: true },
+  // Nov 2026: replaces CMJ eccentric decel RFD. PLACEHOLDER target (raw N, so
+  // it scales with body mass); set a real one per population in the Targets page.
+  { id: "decel_cmj_avg_braking_force", categoryId: "decel", categoryLabel: "Decel", label: "CMJ Avg Braking Force", unit: "N", decimals: 0, direction: "higher", defaultTarget: 1000 },
+  { id: "decel_505_max_decel", categoryId: "decel", categoryLabel: "Decel", label: "1080 COD Max Decel", unit: "m/s²", decimals: 2, direction: "higher", defaultTarget: 5.0, codTest: true },
+  // Nov 2026: COD card no longer uses total time (changes if the athlete
+  // overshoots a line). PLACEHOLDER targets; tune in the Targets page.
+  { id: "cod_top_speed", categoryId: "cod", categoryLabel: "Change of Direction", label: "COD Top Speed", unit: "km/h", decimals: 1, direction: "higher", defaultTarget: 20, codTest: true },
+  { id: "cod_0_5m_time", categoryId: "cod", categoryLabel: "Change of Direction", label: "COD 0-5m Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 1.5, codTest: true },
   { id: "strength_hip_abduction", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Hip Abduction", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200 },
   { id: "strength_hip_adduction", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Hip Adduction", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200 },
   { id: "strength_knee_extension", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Knee Extension", unit: "N", decimals: 0, direction: "higher", defaultTarget: 300 },
@@ -365,9 +374,10 @@ export function computePerformanceSummary(
     const { target, direction } = resolveTarget(id);
     const ratio = ratioOf(value, target, direction);
     const tier = tierForRatio(ratio);
+    const date = sourceDate(source);
     return {
       id,
-      label: def.label,
+      label: def.codTest ? def.label.replace("COD", codLabel) : def.label,
       unit: def.unit,
       value,
       displayValue: fmt(value, def.decimals, def.unit),
@@ -377,8 +387,10 @@ export function computePerformanceSummary(
       status: statusForTier(tier),
       tier,
       tierLabel: TIER_LABELS[tier],
-      sourceDate: sourceDate(source),
-      sourceLabel: sourceLabel(source),
+      sourceDate: date,
+      // COD rows can come from a session named after its first set (e.g.
+      // "Running (LR)"), so label them with the COD test instead.
+      sourceLabel: def.codTest && date ? `${codLabel} · ${date}` : sourceLabel(source),
     };
   }
 
@@ -446,11 +458,22 @@ export function computePerformanceSummary(
   // 30m sprint time as the 5-0-5 time.
   const codRep = (key: string, mode: "max" | "min", side?: "left" | "right" | "untagged") =>
     latestDayRepAggregate(sessions, metricsBySession, is1080Session, key, mode, "cod", side);
-  const codLeft = codRep("total_time", "min", "left");
-  const codRight = codRep("total_time", "min", "right");
-  const codUntagged = codRep("total_time", "min", "untagged");
   const codAccelMax = codRep("accel_max", "max");
   const codDecelMax = codRep("decel_max", "max");
+  const codTopSpeedMs = codRep("top_speed", "max");
+  // Time to cover 5 m from a standstill on the COD leg (1080's "Time 0-5m",
+  // shown on the middle leg of a 5-10-5), derived from the time series by
+  // refresh_sprint_splits().
+  const cod05 = codRep("cod_0_5m_time", "min");
+  // Which COD test was done on the latest COD day: 5-10-5, 5-0-5 or "COD".
+  const codDay = [codDecelMax, codAccelMax, codTopSpeedMs, cod05]
+    .map((r) => r.source?.session_date?.slice(0, 10))
+    .filter((d): d is string => !!d)
+    .sort()
+    .pop();
+  const codLabel = codDay
+    ? codTestLabel(sessions.filter((s) => is1080Session(s) && s.session_date?.slice(0, 10) === codDay))
+    : "COD";
   // Cumulative sprint split times (time to reach 5 / 10 / 20 m from the start of
   // the rep), derived from the sprint time series by the refresh_sprint_splits()
   // DB function and stored as split_0_5m_time / split_10m_time / split_20m_time.
@@ -482,20 +505,6 @@ export function computePerformanceSummary(
   if (has40 || !has30) speedMetrics.push(metricLR("speed_40m", fortyM.left, fortyM.right, fortyM.source));
   if (has30) speedMetrics.push(metricLR("speed_30m", thirtyM.left, thirtyM.right, thirtyM.source));
 
-  // 5-0-5 total time: leg-tagged entry times (L/R) when the athlete has them;
-  // otherwise the untagged per-rep time (e.g. the SS WA squad, whose 5-0-5
-  // reps carry no leg tag). Whichever is from the later test day wins; a tie
-  // goes to the leg-tagged read.
-  const codTaggedSource = codLeft.source ?? codRight.source;
-  const codTaggedDate = codTaggedSource?.session_date?.slice(0, 10) ?? null;
-  const codUntaggedDate = codUntagged.source?.session_date?.slice(0, 10) ?? null;
-  const useUntaggedCod =
-    codUntagged.value != null &&
-    (codTaggedDate == null || (codUntaggedDate != null && codUntaggedDate > codTaggedDate));
-  const codMetric = useUntaggedCod
-    ? metric("cod_505_total_time", codUntagged.value, codUntagged.source)
-    : metricLR("cod_505_total_time", codLeft.value, codRight.value, codTaggedSource);
-
   // fp_jump_height is stored in metres (matches the CMJ chart / hero tile
   // elsewhere in the app) — convert to cm for display, same as
   // buildCmjDataPoints in ForcePlateCMJSection.tsx. Falls back to
@@ -513,7 +522,7 @@ export function computePerformanceSummary(
   const propulsiveImpulse = cmj("fp_propulsive_impulse");
   const peakPropPower = cmj("fp_peak_propulsive_power");
   const mrsi = cmj("fp_mrsi");
-  const brakingRfd = cmj("fp_braking_rfd");
+  const avgBrakingForce = cmj("fp_avg_braking_force");
 
   const categories: SummaryCategory[] = [
     withCommonSource("cmj", "CMJ", [
@@ -534,20 +543,14 @@ export function computePerformanceSummary(
       metric("accel_505_max_accel", codAccelMax.value, codAccelMax.source),
     ]),
     withCommonSource("decel", "Decel", [
-      metric("decel_cmj_rfd", brakingRfd.value, brakingRfd.source),
+      metric("decel_cmj_avg_braking_force", avgBrakingForce.value, avgBrakingForce.source),
       metric("decel_505_max_decel", codDecelMax.value, codDecelMax.source),
     ]),
     withCommonSource("cod", "Change of Direction", [
-      // TODO: Brett asked for this "corrected for distance" — the exact
-      // correction formula wasn't specified, so this is the raw 1080
-      // total_time for now. Confirm what "corrected" should mean
-      // (e.g. normalised against the session's recorded total_distance)
-      // and adjust here.
-      // Weaker-side entry time when leg-tagged, else the untagged per-rep
-      // time — see codMetric above. Leg-tagged total_time rows can sit beside
-      // ambiguous untagged sub-split readings from the same rep, which is why
-      // the tagged read is preferred whenever it's as recent.
-      codMetric,
+      metric("cod_top_speed", codTopSpeedMs.value != null ? codTopSpeedMs.value * 3.6 : null, codTopSpeedMs.source),
+      metric("accel_505_max_accel", codAccelMax.value, codAccelMax.source),
+      metric("decel_505_max_decel", codDecelMax.value, codDecelMax.source),
+      metric("cod_0_5m_time", cod05.value, cod05.source),
     ]),
     withCommonSource(
       "strength",

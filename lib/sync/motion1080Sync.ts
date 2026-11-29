@@ -153,6 +153,8 @@ type MetricRow = {
 
 // ─── Metric extraction ────────────────────────────────────────────────────────
 
+let loggedMotionFields = false;
+
 function extractMetricsFromTrainingData(
   sessionId: string,
   trainingData: unknown[]
@@ -253,6 +255,12 @@ function extractMetricsFromTrainingData(
 
       // Accel/decel stats (sprint only)
       const stats = m.accelDecelStats as Record<string, unknown> | undefined;
+      if (!loggedMotionFields) {
+        // Diagnostic: 1080's web app shows a "Time 0-5m" per leg; log the field
+        // names the API sends so a native value can be used if it exists.
+        console.log("[1080 sync] motion fields:", Object.keys(m).join(", "), "| accelDecelStats:", stats ? Object.keys(stats).join(", ") : "-");
+        loggedMotionFields = true;
+      }
       if (stats) {
         push("accel_max", stats.accelerationMax, "m/s2");
         push("decel_max", stats.decelerationMax, "m/s2");
@@ -876,10 +884,22 @@ export async function runMotion1080Sync(
             if (typeof first.exerciseName === "string") exerciseName = first.exerciseName;
           }
 
-          // Update session with exercise name
+          // Every exercise in the session, one per set (e.g. a 30m sprint set
+          // then a 5-10-5 set). test_sub_type keeps the first set's name for
+          // existing code; reports use exercise_names to label the COD test.
+          const exerciseNames = [
+            ...new Set(
+              trainingData
+                .map((t) => (t && typeof t === "object" ? (t as Record<string, unknown>).exerciseName : null))
+                .filter((n): n is string => typeof n === "string" && n.trim() !== "")
+                .map((n) => n.trim())
+            ),
+          ];
+
+          // Update session with exercise name(s)
           await supabase
             .from("sessions")
-            .update({ test_sub_type: exerciseName })
+            .update({ test_sub_type: exerciseName, exercise_names: exerciseNames.length ? exerciseNames : null })
             .eq("id", sessionId);
 
           // Clear old metrics and insert new

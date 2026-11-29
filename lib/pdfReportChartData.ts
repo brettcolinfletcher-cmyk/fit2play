@@ -67,30 +67,6 @@ function sessionHasCodReps(
 }
 
 /**
- * 5-0-5 total time for one session, read from its 5-0-5-style reps only — a
- * session can also hold a 30m sprint set, and those times must never be read
- * as 5-0-5 times. Leg-tagged entry times first (weaker side), otherwise the
- * best untagged rep.
- */
-function codTotalTimeForSession(
-  s: ReportSessionRow,
-  metricsNorm: Map<string, MetricRowWithSide[]>
-): number | null {
-  const rows = rowsOfRepKind(s.test_sub_type, metricsNorm.get(s.id) ?? [], "cod");
-  const left = minTotalTimeForSide(rows, "left");
-  const right = minTotalTimeForSide(rows, "right");
-  if (left != null || right != null) {
-    if (left == null) return right;
-    if (right == null) return left;
-    return Math.max(left, right); // weaker side = the time we want to track
-  }
-  const untagged = rows
-    .filter((r) => r.key === "total_time" && r.value != null && !(r.side ?? "").trim())
-    .map((r) => r.value as number);
-  return untagged.length > 0 ? Math.min(...untagged) : null;
-}
-
-/**
  * Chronologically-latest session for a predicate, deduped by calendar date
  * first — same "best rep per day" rule the dashboard trend charts use (see
  * lib/sessionDateGroups.ts). Without this, a same-day re-test or per-leg
@@ -825,32 +801,8 @@ export function buildPdfReportContext(
   );
   if (split5mF) findings.push(split5mF);
 
-  // COD: total time for the slower side at the latest 5-0-5/5-10-5 session (lower is better)
-  // Band lookup + label both use the latest matching session's own
-  // test_sub_type — don't hardcode "5-10-5" here (see codProtocolLabel's own
-  // comment: "don't assume 5-10-5"). Adam Radi's real sessions are "5-0-5";
-  // a hardcoded "5-10-5" testType meant this finding could never match a
-  // "5-0-5"-specific band row in performance_bands, silently falling through
-  // to a generic (testType-less) row or no band at all.
-  const isCodSession = (s: ReportSessionRow) => sessionHasCodReps(s, metricsNorm);
-  const codLatestForFinding = latestSessionByDate(sessions, isCodSession, metricsNorm);
-  const codF = findingFromSeries(
-    "cod_total_time",
-    "cod",
-    `${codProtocolLabel(codLatestForFinding?.test_sub_type)} total time`,
-    "s",
-    "total_time",
-    codProtocolLabel(codLatestForFinding?.test_sub_type),
-    true,
-    sessions,
-    isCodSession,
-    (s) => codTotalTimeForSession(s, metricsNorm),
-    bands,
-    metricsNorm,
-    "cod_505_total_time",
-    targetOverrides
-  );
-  if (codF) findings.push(codF);
+  // COD total time is no longer reported (Nov 2026): it changes when the
+  // athlete overshoots a line, so it isn't a fair read.
 
   // Force plate CMJ: jump height
   const hawkinsSessions = sessionsChronological(

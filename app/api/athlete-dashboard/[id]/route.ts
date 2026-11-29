@@ -197,7 +197,7 @@ export async function GET(
   {
     const { data: rawSessions } = await supabase
       .from("sessions")
-      .select("id, session_date, test_type, test_sub_type, source")
+      .select("id, session_date, test_type, test_sub_type, exercise_names, source")
       .eq("athlete_id", id);
     const sessionRows = (rawSessions ?? []) as ReportSessionRow[];
     const sessionIds = sessionRows.map((s) => s.id);

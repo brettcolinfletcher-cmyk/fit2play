@@ -728,7 +728,7 @@ export default function AthleteDetailPage() {
       if (cancelled) return;
       if (aErr || !a) { setError(aErr?.message ?? "Athlete not found"); setLoading(false); return; }
 
-      const SESSION_COLS = "id, session_date, test_type, test_sub_type, source, clinician_notes, lr_starting_leg, lr_side_swap";
+      const SESSION_COLS = "id, session_date, test_type, test_sub_type, exercise_names, source, clinician_notes, lr_starting_leg, lr_side_swap";
       const loadSessions = (cols: string) =>
         supabase.from("sessions").select(cols).eq("athlete_id", id).order("session_date", { ascending: false });
       let { data: s, error: sErr } = (await loadSessions(`${SESSION_COLS}, session_name, external_name`)) as unknown as {
