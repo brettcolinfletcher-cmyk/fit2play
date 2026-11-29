@@ -190,14 +190,41 @@ export async function runHawkinsSync(
       if (hawkinsAliases.has(extId)) continue;
 
       const { first_name, last_name } = splitAthleteName(nameStr);
-      const { error: upErr } = await supabase.from("athletes").upsert(
-        {
-          hawkins_external_id: extId,
-          first_name: first_name || null,
-          last_name: last_name || null,
-        },
-        { onConflict: "hawkins_external_id" }
-      );
+      // Names are only set when an athlete is first created: Fit2Play holds the
+      // corrected spelling, so an existing athlete is never renamed to the
+      // Hawkins spelling. A new Hawkins profile is first linked to an existing
+      // athlete with the same name and no Hawkins id (e.g. created from a squad
+      // list or by the 1080 sync) instead of creating a duplicate.
+      let upErr: { message: string } | null = null;
+      const { data: linked } = await supabase
+        .from("athletes")
+        .select("id")
+        .eq("hawkins_external_id", extId)
+        .maybeSingle();
+      if (!linked) {
+        let sameName: { id: string }[] | null = null;
+        if (first_name) {
+          let q = supabase
+            .from("athletes")
+            .select("id")
+            .is("hawkins_external_id", null)
+            .ilike("first_name", first_name);
+          q = last_name ? q.ilike("last_name", last_name) : q.is("last_name", null);
+          sameName = (await q.limit(2)).data as { id: string }[] | null;
+        }
+        if (sameName && sameName.length === 1) {
+          ({ error: upErr } = await supabase
+            .from("athletes")
+            .update({ hawkins_external_id: extId })
+            .eq("id", sameName[0].id));
+        } else {
+          ({ error: upErr } = await supabase.from("athletes").insert({
+            hawkins_external_id: extId,
+            first_name: first_name || null,
+            last_name: last_name || null,
+          }));
+        }
+      }
       if (upErr) {
         errors.push(`athlete ${extId}: ${upErr.message}`);
       }

@@ -635,6 +635,18 @@ export async function runMotion1080Sync(
         if (wErr) errors.push(`athlete ${extId} weight: ${wErr.message}`);
       };
 
+      // Height: measured heights entered in Fit2Play (0.1 cm) are the source of
+      // truth; 1080 profiles store whole cm, so 1080 only fills a blank height.
+      const fillHeightIfEmpty = async (athleteId: string) => {
+        if (heightCm == null) return;
+        const { error: hErr } = await supabase
+          .from("athletes")
+          .update({ height_cm: heightCm })
+          .eq("id", athleteId)
+          .is("height_cm", null);
+        if (hErr) errors.push(`athlete ${extId} height: ${hErr.message}`);
+      };
+
       // Link to an athlete another source (e.g. Hawkins) already created, instead
       // of making a duplicate: if nobody holds this 1080 id yet, and exactly one
       // athlete with the same name has no 1080 id, claim that record.
@@ -652,31 +664,31 @@ export async function runMotion1080Sync(
         q = last_name ? q.ilike("last_name", last_name) : q.is("last_name", null);
         const { data: sameName } = await q.limit(2);
         if (sameName && sameName.length === 1) {
+          const linkId = (sameName[0] as { id: string }).id;
           const { error: linkErr } = await supabase
             .from("athletes")
-            .update({
-              motion1080_external_id: extId,
-              ...(heightCm != null ? { height_cm: heightCm } : {}),
-            })
-            .eq("id", (sameName[0] as { id: string }).id);
+            .update({ motion1080_external_id: extId })
+            .eq("id", linkId);
           if (linkErr) errors.push(`athlete ${extId} link: ${linkErr.message}`);
+          await fillHeightIfEmpty(linkId);
           await fillWeightIfEmpty();
           continue;
         }
       }
 
-      const { error: upErr } = await supabase.from("athletes").upsert(
-        {
-          motion1080_external_id: extId,
-          first_name: first_name || null,
-          last_name: last_name || null,
-          // 1080 is treated as the authoritative source for height (per
-          // Brett) — only included when found, so a sync with no match
-          // doesn't null out anything already on file.
-          ...(heightCm != null ? { height_cm: heightCm } : {}),
-        },
-        { onConflict: "motion1080_external_id" }
-      );
+      // Existing athletes keep their Fit2Play name (corrected spelling); the
+      // 1080 name is only used when the athlete is first created.
+      if (existing) {
+        await fillHeightIfEmpty((existing as { id: string }).id);
+        await fillWeightIfEmpty();
+        continue;
+      }
+      const { error: upErr } = await supabase.from("athletes").insert({
+        motion1080_external_id: extId,
+        first_name: first_name || null,
+        last_name: last_name || null,
+        ...(heightCm != null ? { height_cm: heightCm } : {}),
+      });
       if (upErr) errors.push(`athlete ${extId}: ${upErr.message}`);
       else await fillWeightIfEmpty();
     }
