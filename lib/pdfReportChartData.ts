@@ -11,7 +11,7 @@ import {
   type ReportMetricRow,
   type ReportSessionRow,
 } from "@/lib/athleteReportData";
-import { classify1080Reps, rowsOfRepKind } from "@/lib/reportCore";
+import { classify1080Reps, codTestLabel } from "@/lib/reportCore";
 import {
   buildIsoDisplayGroups,
   isoBestSessionForDate,
@@ -38,21 +38,6 @@ export type MetricRowWithSide = ReportMetricRow & { side?: string | null };
 
 function is1080(s: ReportSessionRow): boolean {
   return bucket(s.source) === "1080";
-}
-
-function is505Session(s: ReportSessionRow): boolean {
-  const sub = (s.test_sub_type ?? "").toLowerCase();
-  return is1080(s) && (sub.includes("5-10-5") || sub.includes("5-0-5"));
-}
-
-/** Which COD protocol was actually recorded — don't assume 5-10-5. */
-function codProtocolLabel(testSubType: string | null | undefined): string {
-  const sub = (testSubType ?? "").toLowerCase();
-  if (sub.includes("5-10-5")) return "5-10-5";
-  if (sub.includes("5-0-5")) return "5-0-5";
-  // 5-0-5-style efforts also turn up inside sessions labelled "Running (LR)" /
-  // "Linear bilateral" (see classify1080Reps), so default to 5-0-5.
-  return "5-0-5";
 }
 
 /** True when the session holds at least one 5-0-5-style rep (see classify1080Reps). */
@@ -87,24 +72,6 @@ function latestSessionByDate(
     metricAggregate(metricsNorm as Map<string, ReportMetricRow[]>, s.id, "top_speed", "max")
   );
   return groups.length > 0 ? groups[groups.length - 1]!.best : null;
-}
-
-function minTotalTimeForSide(
-  rows: MetricRowWithSide[] | undefined,
-  side: "left" | "right"
-): number | null {
-  if (!rows?.length) return null;
-  const s = side.toLowerCase();
-  const vals = rows
-    .filter(
-      (r) =>
-        r.key === "total_time" &&
-        r.value != null &&
-        (r.side ?? "").toLowerCase() === s
-    )
-    .map((r) => r.value!);
-  if (vals.length === 0) return null;
-  return Math.min(...vals);
 }
 
 function lsiPct(left: number, right: number): number | null {
@@ -288,26 +255,10 @@ export function buildPdfReportCharts(
     }
   }
 
-  let cod: PdfCodChart | null = null;
-  const codLatest = latestSessionByDate(sessions, (s) => sessionHasCodReps(s, metricsNorm), metricsNorm);
-  if (codLatest) {
-    // 5-0-5-style reps only: the same session can also hold a 30m sprint set.
-    const rows = rowsOfRepKind(codLatest.test_sub_type, metricsNorm.get(codLatest.id) ?? [], "cod");
-    const left = minTotalTimeForSide(rows, "left");
-    const right = minTotalTimeForSide(rows, "right");
-    if (left != null && right != null) {
-      cod = {
-        title: `${codProtocolLabel(codLatest.test_sub_type)} — latest session`,
-        dateCaption: codLatest.session_date
-          ? formatChartAxisDate(codLatest.session_date)
-          : "—",
-        unit: "s",
-        left,
-        right,
-        lsiPct: lsiPct(left, right),
-      };
-    }
-  }
+  // The COD chart showed left/right total time, which is no longer reported
+  // (Nov 2026): it changes when an athlete overshoots a line. COD results are
+  // in the performance summary (top speed, accel, decel, 0-5 m).
+  const cod: PdfCodChart | null = null;
 
   const hawkinsSessions = sessionsChronological(
     sessions.filter((s) => bucket(s.source) === "hawkins")
@@ -716,7 +667,8 @@ export function buildPdfReportContext(
   const linearSessions = sessions.filter((s) =>
     isLinearSprintSession(s, metricsNorm as Map<string, ReportMetricRow[]>)
   );
-  const codSessions = sessions.filter(is505Session);
+  // Sessions holding COD reps, whatever the session is named after (its first set).
+  const codSessions = sessions.filter((s) => sessionHasCodReps(s, metricsNorm));
   const cmjSessions = sessions.filter((s) => {
     const tt = (s.test_type ?? "").toLowerCase();
     if (tt === "force_plate_dj" || tt.includes("drop")) return false;
@@ -732,7 +684,7 @@ export function buildPdfReportContext(
   );
 
   pushTest("sprint", "Linear sprint (1080)", linearSessions);
-  pushTest("cod", `${codProtocolLabel(codSessions[0]?.test_sub_type)} (1080)`, codSessions);
+  pushTest("cod", `${codTestLabel(codSessions)} (1080)`, codSessions);
   pushTest("cmj", "Force plate \u2014 CMJ", cmjSessions);
   pushTest("dj", "Force plate \u2014 drop jump", djSessions);
   pushTest("strength", "Dynamometry", dynoSessions);

@@ -127,7 +127,8 @@ const SPECS: Record<CompareFamily, MetricSpec[]> = {
     spec("peak_power", "Peak power", "peak_power", "max", "W", 0),
   ],
   cod: [
-    spec("total_time", "Time", "total_time", "min", "s", 2),
+    // No total time (Nov 2026): it changes when an athlete overshoots a line.
+    spec("cod_0_5", "0–5 m", "cod_0_5m_time", "min", "s", 2),
     spec("top_speed", "Top speed", "top_speed", "max", "m/s", 2),
     spec("decel_max", "Peak deceleration", "decel_max", "max", "m/s²", 2),
     spec("accel_max", "Peak re-acceleration", "accel_max", "max", "m/s²", 2),
@@ -723,7 +724,7 @@ export function defaultCompareDays(options: TestDayOption[], count = 4): string[
 /** Headline metrics per family for the latest-results cards. */
 const HEADLINE_SPECS: Record<CompareFamily, string[]> = {
   sprint: ["top_speed", "split_10", "split_0_5"],
-  cod: ["total_time", "decel_max"],
+  cod: ["cod_0_5", "decel_max"],
   speed_other: ["top_speed", "split_0_5"],
   cmj: ["jump_height", "mrsi"],
   dj: ["rsi", "contact_time"],

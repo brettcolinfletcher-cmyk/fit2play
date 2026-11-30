@@ -550,8 +550,9 @@ export default function SprintPerformanceCharts({ athleteId }: Props) {
                           <YAxis
                             type="number"
                             dataKey="force"
-                            domain={[0, "dataMax"]}
+                            domain={[0, (max: number) => Math.ceil(max)]}
                             tick={{ fontSize: 9, fill: "#9ca3af" }}
+                            tickFormatter={(v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1))}
                             label={{ value: "Force (N/kg)", angle: -90, position: "insideLeft", style: { fontSize: 9, fill: "#9ca3af" } }}
                           />
                           <Tooltip

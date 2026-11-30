@@ -153,8 +153,6 @@ type MetricRow = {
 
 // ─── Metric extraction ────────────────────────────────────────────────────────
 
-let loggedMotionFields = false;
-
 function extractMetricsFromTrainingData(
   sessionId: string,
   trainingData: unknown[]
@@ -255,12 +253,6 @@ function extractMetricsFromTrainingData(
 
       // Accel/decel stats (sprint only)
       const stats = m.accelDecelStats as Record<string, unknown> | undefined;
-      if (!loggedMotionFields) {
-        // Diagnostic: 1080's web app shows a "Time 0-5m" per leg; log the field
-        // names the API sends so a native value can be used if it exists.
-        console.log("[1080 sync] motion fields:", Object.keys(m).join(", "), "| accelDecelStats:", stats ? Object.keys(stats).join(", ") : "-");
-        loggedMotionFields = true;
-      }
       if (stats) {
         push("accel_max", stats.accelerationMax, "m/s2");
         push("decel_max", stats.decelerationMax, "m/s2");

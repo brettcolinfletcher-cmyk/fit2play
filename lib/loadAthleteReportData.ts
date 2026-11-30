@@ -45,7 +45,7 @@ export async function loadAthleteReportData(
   const { data: s, error: sErr } = await supabase
     .from("sessions")
     .select(
-      "id, session_date, test_type, test_sub_type, source, clinician_notes, lr_starting_leg, lr_side_swap"
+      "id, session_date, test_type, test_sub_type, exercise_names, source, clinician_notes, lr_starting_leg, lr_side_swap"
     )
     .eq("athlete_id", athleteId)
     .order("session_date", { ascending: false });

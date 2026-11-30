@@ -314,7 +314,11 @@ function sourceDate(s: ReportSessionRow | null): string | null {
 
 function sourceLabel(s: ReportSessionRow | null): string | null {
   if (!s || !s.session_date) return null;
-  const sub = cleanSubType(s.test_sub_type);
+  // 1080 names a session after its first set, so a sprint read from a session
+  // that started with the 5-10-5 would be labelled "5-10-5". COD rows set their
+  // own label (codTest), so prefer the non-COD exercise name here.
+  const nonCod = (s.exercise_names ?? []).find((n) => !/5-1?0-5/.test(n));
+  const sub = cleanSubType(nonCod ?? s.test_sub_type);
   return `${sub || "Session"} · ${formatChartAxisDate(s.session_date)}`;
 }
 

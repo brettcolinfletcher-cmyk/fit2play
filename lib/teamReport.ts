@@ -33,7 +33,7 @@ const SHORT: Record<TeamMetricKey, string> = {
   max_speed: "Max speed",
   acceleration: "Accel",
   deceleration: "Decel",
-  cod: "5-0-5",
+  cod: "COD 0-5m",
   jump_height: "CMJ",
   adductor: "Adductor",
 };
