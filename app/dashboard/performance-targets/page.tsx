@@ -14,8 +14,17 @@ import {
   type TargetProfile,
 } from "@/lib/performanceTargets";
 import { supabase } from "@/lib/supabaseClient";
+import { staffAuthHeaders } from "@/lib/staffAuthHeaders";
 
-type TargetRow = { target: number; direction: Direction; unit: string };
+type TargetRow = {
+  target: number;
+  direction: Direction;
+  unit: string;
+  /** Group-norm profiles only. */
+  mean?: number | null;
+  sd?: number | null;
+  n?: number | null;
+};
 
 const CATEGORY_ORDER = ["cmj", "power", "speed", "accel", "decel", "cod", "strength"];
 
@@ -54,6 +63,9 @@ export default function PerformanceTargetsPage() {
   const [newOpen, setNewOpen] = useState(false);
   const [newForm, setNewForm] = useState({ name: "", sport: "", age_group: "", gender: "", level: "" });
   const [creating, setCreating] = useState(false);
+  const [recalcBusy, setRecalcBusy] = useState(false);
+  const [recalcMsg, setRecalcMsg] = useState<string | null>(null);
+  const [targetsVersion, setTargetsVersion] = useState(0);
 
   const categories = useMemo(() => groupByCategory(), []);
 
@@ -85,7 +97,7 @@ export default function PerformanceTargetsPage() {
       for (const m of METRIC_REGISTRY) {
         const row = map[m.id];
         next[m.id] = row
-          ? { target: row.target, direction: row.direction, unit: m.unit }
+          ? { target: row.target, direction: row.direction, unit: m.unit, mean: row.mean, sd: row.sd, n: row.n }
           : { target: m.defaultTarget, direction: m.direction, unit: m.unit };
       }
       setTargets(next);
@@ -93,7 +105,28 @@ export default function PerformanceTargetsPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedId]);
+  }, [selectedId, targetsVersion]);
+
+  async function handleRecalculate() {
+    setRecalcBusy(true);
+    setRecalcMsg(null);
+    try {
+      const res = await fetch("/api/performance-targets/norms", {
+        method: "POST",
+        credentials: "include",
+        headers: await staffAuthHeaders(),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string; groups?: { profile: string; athletes: number }[] };
+      if (!json.ok) setRecalcMsg(`Error: ${json.error ?? res.status}`);
+      else setRecalcMsg(`Updated ${json.groups?.length ?? 0} group norms.`);
+      await loadProfiles();
+      setTargetsVersion((v) => v + 1);
+    } catch (e) {
+      setRecalcMsg(`Error: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setRecalcBusy(false);
+    }
+  }
 
   async function handleCreate() {
     if (!newForm.name.trim()) return;
@@ -177,6 +210,21 @@ export default function PerformanceTargetsPage() {
           Manage the target profiles used by the Performance Summary dashboard — one shared set per
           sport/age/gender/level, assignable per athlete from their report page.
         </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-900/40 px-3 py-2">
+          <p className="flex-1 text-xs text-slate-400">
+            Group norms (marked ~) are built from each sport, sex and age group&apos;s own latest results and
+            scored on a bell curve: about 20% of the group falls in each tier. They update after every sync.
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleRecalculate()}
+            disabled={recalcBusy}
+            className="rounded-full border border-lime-500/40 bg-lime-500/10 px-3 py-1.5 text-xs font-medium text-lime-300 hover:bg-lime-500/20 disabled:opacity-50"
+          >
+            {recalcBusy ? "Recalculating…" : "Recalculate group norms"}
+          </button>
+          {recalcMsg ? <p className="w-full text-[0.7rem] text-slate-400">{recalcMsg}</p> : null}
+        </div>
 
         {error ? (
           <p className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -202,6 +250,7 @@ export default function PerformanceTargetsPage() {
                     }`}
                   >
                     <p className="font-medium">
+                      {p.method === "norm" ? "~ " : ""}
                       {p.name}
                       {p.is_default ? " (default)" : ""}
                     </p>
@@ -295,6 +344,19 @@ export default function PerformanceTargetsPage() {
                       {cat.metrics.map((m) => {
                         const row = targets[m.id];
                         if (!row) return null;
+                        if (selectedProfile.method === "norm") {
+                          const d = m.decimals;
+                          return (
+                            <div key={m.id} className="grid grid-cols-[1fr_auto] items-center gap-2">
+                              <p className="text-xs text-slate-300">{m.label}</p>
+                              <p className="text-right text-[0.7rem] tabular-nums text-slate-400">
+                                {row.mean != null && row.sd != null
+                                  ? `avg ${row.mean.toFixed(d)} ± ${row.sd.toFixed(d)} ${m.unit} · n ${row.n ?? "?"}`
+                                  : "fewer than 5 results: fixed default target used"}
+                              </p>
+                            </div>
+                          );
+                        }
                         return (
                           <div
                             key={m.id}

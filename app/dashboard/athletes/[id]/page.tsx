@@ -51,8 +51,7 @@ import {
   sectionInProtocol,
   type AthleteViewSettings,
   type CardTone,
-  type TopView,
-} from "@/lib/athleteViewSettings";
+  type TopView, summaryTestFilter } from "@/lib/athleteViewSettings";
 import { athleteHeaderStats } from "@/lib/athleteHeaderStats";
 import AthleteIdentityCard from "@/components/athletes/AthleteIdentityCard";
 import SessionDetailByDate from "@/components/athletes/SessionDetailByDate";
@@ -66,6 +65,7 @@ import {
   type ReportMetricRow,
 } from "@/lib/athleteReportData";
 import { groupSessionsByDate } from "@/lib/sessionDateGroups";
+import { codTestLabel, rowsOfRepKind, sessionDisplayName } from "@/lib/reportCore";
 import {
   lrEligibleSessionsForAthlete,
   type LREligibleSession,
@@ -221,6 +221,7 @@ type SessionRow = {
   lr_side_swap?: boolean;
   session_name?: string | null;
   external_name?: string | null;
+  exercise_names?: string[] | null;
 };
 
 type MetricRow = {
@@ -251,9 +252,9 @@ function is1080Session(s: SessionRow): boolean {
   return bucket(s.source) === "1080";
 }
 
-function is505Session(s: SessionRow): boolean {
-  const sub = (s.test_sub_type ?? "").toLowerCase();
-  return is1080Session(s) && (sub.includes("5-10-5") || sub.includes("5-0-5"));
+/** 1080 session holding COD reps (see classify1080Reps), whatever its first set was. */
+function hasCodReps(s: SessionRow, metricsBySession: Map<string, MetricRow[]>): boolean {
+  return is1080Session(s) && rowsOfRepKind(s.test_sub_type, metricsBySession.get(s.id) ?? [], "cod").length > 0;
 }
 
 function metricAggregate(
@@ -279,10 +280,10 @@ function sessionsChronological(sess: SessionRow[]): SessionRow[] {
 // ─── Sprint / COD metric pickers ─────────────────────────────────────────────
 
 type SprintChartId = "topSpeed" | "peakForce" | "peakPower" | "split5m" | "split10m" | "split20m";
-type CodChartId = "topSpeed505" | "decelMax505" | "accelMax505";
+type CodChartId = "topSpeed505" | "decelMax505" | "accelMax505" | "cod05";
 
 const SPRINT_METRICS = [
-  { key: "topSpeed", label: "Top Speed", unit: "m/s" },
+  { key: "topSpeed", label: "Top Speed", unit: "km/h" },
   { key: "peakForce", label: "Peak Force", unit: "N" },
   { key: "peakPower", label: "Peak Power", unit: "W" },
   { key: "split5m", label: "0–5 m Time", unit: "s" },
@@ -293,12 +294,13 @@ const SPRINT_METRICS = [
 const SPRINT_DEFAULT = new Set<string>(["topSpeed", "peakForce", "peakPower"]);
 
 const COD_METRICS = [
-  { key: "topSpeed505", label: "Top Speed", unit: "m/s" },
+  { key: "topSpeed505", label: "Top Speed", unit: "km/h" },
   { key: "decelMax505", label: "Peak Deceleration", unit: "m/s²" },
   { key: "accelMax505", label: "Peak Re-Acceleration", unit: "m/s²" },
+  { key: "cod05", label: "0–5 m Time", unit: "s" },
 ] as const;
 
-const COD_DEFAULT = new Set<string>(["topSpeed505", "decelMax505", "accelMax505"]);
+const COD_DEFAULT = new Set<string>(["topSpeed505", "decelMax505", "accelMax505", "cod05"]);
 
 type MetricDef = { key: string; label: string; unit: string };
 
@@ -391,7 +393,8 @@ const AXIS_TICK = CHART_AXIS_TICK;
 
 function formatTrendValue(key: string, v: number): string {
   if (key === "peakForce" || key === "peakPower") return String(Math.round(v));
-  if (key === "split5m" || key === "topSpeed" || key === "topSpeed505") return v.toFixed(2);
+  if (key === "topSpeed" || key === "topSpeed505") return v.toFixed(1);
+  if (key === "split5m" || key === "cod05") return v.toFixed(2);
   return v.toFixed(2);
 }
 
@@ -724,14 +727,34 @@ export default function AthleteDetailPage() {
       setLoading(true);
       setError(null);
 
-      const { data: a, error: aErr } = await supabase.from("athletes").select("*").eq("id", id).maybeSingle();
-      if (cancelled) return;
-      if (aErr || !a) { setError(aErr?.message ?? "Athlete not found"); setLoading(false); return; }
+      // Start everything that doesn't depend on the session list at once, rather
+      // than one request after another (each is a full round trip).
+      const sidePromise = Promise.all([
+        fetchReportVisibility(id),
+        fetchReportCriteria(id),
+        supabase
+          .from("hop_tests")
+          .select("session_date, test_type, side, best_cm")
+          .eq("athlete_id", id)
+          .order("session_date", { ascending: true }),
+        supabase
+          .from("athlete_section_comments")
+          .select("section, comment")
+          .eq("athlete_id", id),
+      ]);
+
+      const athletePromise = supabase.from("athletes").select("*").eq("id", id).maybeSingle();
 
       const SESSION_COLS = "id, session_date, test_type, test_sub_type, exercise_names, source, clinician_notes, lr_starting_leg, lr_side_swap";
       const loadSessions = (cols: string) =>
         supabase.from("sessions").select(cols).eq("athlete_id", id).order("session_date", { ascending: false });
-      let { data: s, error: sErr } = (await loadSessions(`${SESSION_COLS}, session_name, external_name`)) as unknown as {
+      const [{ data: a, error: aErr }, firstLoad] = await Promise.all([
+        athletePromise,
+        loadSessions(`${SESSION_COLS}, session_name, external_name`),
+      ]);
+      if (cancelled) return;
+      if (aErr || !a) { setError(aErr?.message ?? "Athlete not found"); setLoading(false); return; }
+      let { data: s, error: sErr } = firstLoad as unknown as {
         data: SessionRow[] | null;
         error: { message: string } | null;
       };
@@ -773,24 +796,10 @@ export default function AthleteDetailPage() {
       }
       setMetricsBySession(map);
 
-      const vis = await fetchReportVisibility(id);
-      if (!cancelled) setVisibility(vis);
-
-      const c = await fetchReportCriteria(id);
-      if (!cancelled) setCriteria(c);
-
-      const [hRes, cRes] = await Promise.all([
-        supabase
-          .from("hop_tests")
-          .select("session_date, test_type, side, best_cm")
-          .eq("athlete_id", id)
-          .order("session_date", { ascending: true }),
-        supabase
-          .from("athlete_section_comments")
-          .select("section, comment")
-          .eq("athlete_id", id),
-      ]);
+      const [vis, c, hRes, cRes] = await sidePromise;
       if (!cancelled) {
+        setVisibility(vis);
+        setCriteria(c);
         if (!hRes.error) setHopTests((hRes.data ?? []) as HopTestDbRow[]);
         if (!cRes.error) {
           const next: Record<string, string | null> = {};
@@ -883,17 +892,14 @@ export default function AthleteDetailPage() {
     () => filteredSessions.some((s) => bucket(s.source) === "1080"),
     [filteredSessions]
   );
-  const has505 = filteredSessions.some(is505Session);
+  const has505 = filteredSessions.some((s) => hasCodReps(s, metricsBySession));
   const hasLinearSprint = filteredSessions.some((s) => isLinearSprintSession(s, metricsBySession));
   // The COD protocol actually recorded (5-0-5 vs 5-10-5) varies by athlete/device —
   // derive the label from the real test_sub_type instead of hardcoding one.
-  const codProtocolLabel = useMemo(() => {
-    const sample = filteredSessions.find(is505Session);
-    const sub = (sample?.test_sub_type ?? "").toLowerCase();
-    if (sub.includes("5-10-5")) return "5-10-5";
-    if (sub.includes("5-0-5")) return "5-0-5";
-    return "COD";
-  }, [filteredSessions]);
+  const codProtocolLabel = useMemo(
+    () => codTestLabel(filteredSessions.filter((s) => hasCodReps(s, metricsBySession))),
+    [filteredSessions, metricsBySession]
+  );
 
   const hawkinsSessions = useMemo(
     () =>
@@ -990,6 +996,8 @@ export default function AthleteDetailPage() {
     [id, cardToneChoice]
   );
 
+  const summaryFilter = useMemo(() => summaryTestFilter(protocol, showAllTests), [protocol, showAllTests]);
+
   const inProtocol = useCallback(
     (section: string) => sectionInProtocol(section, protocol, showAllTests),
     [protocol, showAllTests]
@@ -1048,11 +1056,26 @@ export default function AthleteDetailPage() {
   );
 
   const trendFromDateGroups = useCallback(
-    (groups: ReturnType<typeof groupSessionsByDate<SessionRow>>, key: string, mode: "max" | "min") => {
+    (
+      groups: ReturnType<typeof groupSessionsByDate<SessionRow>>,
+      key: string,
+      mode: "max" | "min",
+      opts?: { scale?: number; codOnly?: boolean }
+    ) => {
       const points: { t: number; label: string; v: number }[] = [];
       for (const g of groups) {
-        const v = metricAggregate(metricsBySession, g.best.id, key, mode);
+        let v: number | null;
+        if (opts?.codOnly) {
+          // COD reps only: the same session also holds the 30 m sprint.
+          const vals = rowsOfRepKind(g.best.test_sub_type, metricsBySession.get(g.best.id) ?? [], "cod")
+            .filter((r) => r.key === key && r.value != null)
+            .map((r) => r.value as number);
+          v = vals.length ? (mode === "max" ? Math.max(...vals) : Math.min(...vals)) : null;
+        } else {
+          v = metricAggregate(metricsBySession, g.best.id, key, mode);
+        }
         if (v == null) continue;
+        if (opts?.scale) v *= opts.scale;
         points.push({
           t: new Date(g.date).getTime(),
           label: formatChartAxisDate(g.best.session_date),
@@ -1065,7 +1088,7 @@ export default function AthleteDetailPage() {
   );
 
   const trendTopSpeed = useMemo(
-    () => trendFromDateGroups(linearDateGroups, "top_speed", "max"),
+    () => trendFromDateGroups(linearDateGroups, "top_speed", "max", { scale: 3.6 }),
     [linearDateGroups, trendFromDateGroups]
   );
 
@@ -1103,31 +1126,39 @@ export default function AthleteDetailPage() {
   const codSessionsForTrend = useMemo(
     () =>
       filteredSessions.filter(
-        (s) => is505Session(s) && visibility.isSubtestVisible("cod", s.test_sub_type ?? "")
+        (s) => hasCodReps(s, metricsBySession) && visibility.isSubtestVisible("cod", s.test_sub_type ?? "")
       ),
-    [filteredSessions, visibility]
+    [filteredSessions, visibility, metricsBySession]
   );
 
   const codDateGroups = useMemo(
     () =>
-      groupSessionsByDate(codSessionsForTrend, (s) =>
-        metricAggregate(metricsBySession, s.id, "top_speed", "max")
-      ),
+      groupSessionsByDate(codSessionsForTrend, (s) => {
+        const v = rowsOfRepKind(s.test_sub_type, metricsBySession.get(s.id) ?? [], "cod")
+          .filter((r) => r.key === "top_speed" && r.value != null)
+          .map((r) => r.value as number);
+        return v.length ? Math.max(...v) : null;
+      }),
     [codSessionsForTrend, metricsBySession]
   );
 
   const trend505TopSpeed = useMemo(
-    () => trendFromDateGroups(codDateGroups, "top_speed", "max"),
+    () => trendFromDateGroups(codDateGroups, "top_speed", "max", { scale: 3.6, codOnly: true }),
     [codDateGroups, trendFromDateGroups]
   );
 
   const trend505DecelMax = useMemo(
-    () => trendFromDateGroups(codDateGroups, "decel_max", "max"),
+    () => trendFromDateGroups(codDateGroups, "decel_max", "max", { codOnly: true }),
     [codDateGroups, trendFromDateGroups]
   );
 
   const trend505AccelMax = useMemo(
-    () => trendFromDateGroups(codDateGroups, "accel_max", "max"),
+    () => trendFromDateGroups(codDateGroups, "accel_max", "max", { codOnly: true }),
+    [codDateGroups, trendFromDateGroups]
+  );
+
+  const trendCod05 = useMemo(
+    () => trendFromDateGroups(codDateGroups, "cod_0_5m_time", "min", { codOnly: true }),
     [codDateGroups, trendFromDateGroups]
   );
 
@@ -1186,8 +1217,7 @@ export default function AthleteDetailPage() {
                     </span>
                   ) : null}
                   <span>
-                    {s.test_type ?? "—"}
-                    {s.test_sub_type ? ` · ${s.test_sub_type}` : ""}
+                    {sessionDisplayName(s, rows)}
                     {" · "}
                     {rows.length} metrics
                   </span>
@@ -1268,7 +1298,7 @@ export default function AthleteDetailPage() {
     const rows = metricsBySession.get(s.id) ?? [];
     return (
       <span className="text-slate-600">
-        {s.test_sub_type ?? s.test_type ?? "Session"}
+        {sessionDisplayName(s, rows)}
         <span className="ml-2 text-slate-400">{rows.length} metrics</span>
       </span>
     );
@@ -1315,6 +1345,7 @@ export default function AthleteDetailPage() {
     topSpeed505: trend505TopSpeed,
     decelMax505: trend505DecelMax,
     accelMax505: trend505AccelMax,
+    cod05: trendCod05,
   };
 
   // Editable performance summary (target profile picker, clinician note). Slots into the
@@ -1327,6 +1358,7 @@ export default function AthleteDetailPage() {
       metricsBySession={metricsBySession}
       sectionComment={sectionNote("performance_summary")}
       tone={cardTone}
+      includeTest={summaryFilter}
       onProfileChange={(pid) =>
         setAthlete((a) => (a ? { ...a, target_profile_id: pid } : a))
       }

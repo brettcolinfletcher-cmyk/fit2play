@@ -201,14 +201,14 @@ export const COMPARE_METRICS: CompareMetricDef[] = [
     id: "sprint_top_speed",
     group: "sprint",
     label: "Top Speed",
-    unit: "m/s",
+    unit: "km/h",
     isRepresentative: true,
     betterDirection: "higher",
     extract: (b) => {
       const out: Array<{ sessionDate: string; value: number }> = [];
       for (const s of linear1080SprintSessions(b.sessions, b.metricsBySession)) {
-        const v = metricAggregate(b.metricsBySession, s.id, "top_speed", "max");
-        const p = dateValue(s, v);
+        const ms = metricAggregate(b.metricsBySession, s.id, "top_speed", "max");
+        const p = dateValue(s, ms == null ? null : ms * 3.6);
         if (p) out.push(p);
       }
       return out;
@@ -555,6 +555,8 @@ export type CompareLRMetricDef = {
   betterDirection: "higher" | "lower";
   /** Asymmetry % above which a session is flagged for clinical review. */
   redFlagPctDiff: number;
+  /** Multiplier for display units (e.g. 3.6 for m/s to km/h). */
+  scale?: number;
 };
 
 export const COMPARE_LR_METRICS: CompareLRMetricDef[] = [
@@ -562,7 +564,8 @@ export const COMPARE_LR_METRICS: CompareLRMetricDef[] = [
     id: "lr_top_speed",
     metricKey: "top_speed",
     label: "Top Speed",
-    unit: "m/s",
+    unit: "km/h",
+    scale: 3.6,
     aggregate: "max",
     betterDirection: "higher",
     redFlagPctDiff: 10,
@@ -692,7 +695,10 @@ export function extractLRPoints(
 
   for (const s of sess1080) {
     const swap = s.lr_side_swap === true;
-    const { left, right } = sessionSideValues(bundle.metricsBySession, s.id, def.metricKey, swap);
+    const raw = sessionSideValues(bundle.metricsBySession, s.id, def.metricKey, swap);
+    const k = def.scale ?? 1;
+    const left = raw.left.map((v) => v * k);
+    const right = raw.right.map((v) => v * k);
     if (left.length === 0 && right.length === 0) continue;
 
     const dayKey = s.session_date!.slice(0, 10);

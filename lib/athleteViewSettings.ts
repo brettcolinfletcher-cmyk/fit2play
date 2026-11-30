@@ -65,6 +65,18 @@ export function sectionInProtocol(
   return keys.some((k) => protocolIncludes(protocol, k));
 }
 
+/**
+ * Row filter for the performance summary: every row when there's no active
+ * protocol or "show all tests" is on, otherwise only rows whose test is in it.
+ */
+export function summaryTestFilter(
+  protocol: ResolvedProtocol | null,
+  showAllTests = false
+): ((key: TestKey | null) => boolean) | undefined {
+  if (!protocol || !protocolIsActive(protocol) || showAllTests) return undefined;
+  return (key) => key != null && protocolIncludes(protocol, key);
+}
+
 export type AthleteViewSettings = {
   visibility: ReportVisibility;
   protocol: ResolvedProtocol | null;

@@ -14,6 +14,7 @@ import {
   type LRPoint,
 } from "@/lib/compareMetrics";
 import { formatChartAxisDate } from "@/lib/athleteReportData";
+import { sessionDisplayName } from "@/lib/reportCore";
 
 /** Matches sprint/COD line colours on `app/dashboard/athletes/[id]/page.tsx`. */
 export const ATHLETE_COMPARE_LINE_COLORS = [
@@ -484,7 +485,7 @@ export function lrEligibleSessionsForAthlete(
       sessionId: s.id,
       sessionDate: s.session_date,
       dateLabel: formatChartAxisDate(s.session_date),
-      testSubType: s.test_sub_type,
+      testSubType: sessionDisplayName(s, rows),
       lrStartingLeg: (s.lr_starting_leg ?? null) as "left" | "right" | null,
       lrSideSwap: s.lr_side_swap === true,
       leftReps,

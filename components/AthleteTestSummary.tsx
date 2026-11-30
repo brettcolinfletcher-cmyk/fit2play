@@ -44,7 +44,7 @@ const TESTS: TestDef[] = [
     label: "Sprint",
     icon: "⚡",
     headline: [
-      { key: "top_speed", label: "Top speed", unit: "m/s", digits: 2 },
+      { key: "top_speed", label: "Top speed", unit: "km/h", digits: 1, scale: 3.6 },
       { key: "split_5m_time", label: "5m split", unit: "s", digits: 2, lowerIsBetter: true },
     ],
   },

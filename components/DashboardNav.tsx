@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { createClient } from "@supabase/supabase-js";
+import { supabase } from "@/lib/supabaseClient";
 
 function classNames(...classes: (string | boolean | null | undefined)[]) {
   return classes.filter(Boolean).join(" ");
@@ -24,14 +24,12 @@ export default function DashboardNav({ lightTheme = false }: { lightTheme?: bool
   }, [pathname]);
 
   useEffect(() => {
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-    void (async () => {
+        void (async () => {
+      // Stored session, no network round trip. Page data is still protected by RLS.
       const {
-        data: { user },
-      } = await supabase.auth.getUser();
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user ?? null;
       if (!user) {
         setProfileRole(null);
         return;
@@ -145,11 +143,7 @@ export default function DashboardNav({ lightTheme = false }: { lightTheme?: bool
 
   async function handleLogout() {
     setMenuOpen(false);
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-    await supabase.auth.signOut();
+        await supabase.auth.signOut();
     router.push("/login");
   }
 

@@ -9,6 +9,8 @@ export type TargetProfile = {
   gender: string | null;
   level: string | null;
   is_default: boolean;
+  /** "norm" = group norms recalculated from the group's own results. */
+  method?: "target" | "norm";
 };
 
 export function profileDescriptor(p: TargetProfile): string {
@@ -19,7 +21,7 @@ export function profileDescriptor(p: TargetProfile): string {
 export async function fetchTargetProfiles(supabase: SupabaseClient): Promise<TargetProfile[]> {
   const { data, error } = await supabase
     .from("performance_target_profiles")
-    .select("id, name, sport, age_group, gender, level, is_default")
+    .select("id, name, sport, age_group, gender, level, is_default, method")
     .order("name", { ascending: true });
   if (error || !data) return [];
   return data as TargetProfile[];
@@ -31,12 +33,26 @@ export async function fetchTargetsForProfile(
 ): Promise<Record<string, MetricTarget>> {
   const { data, error } = await supabase
     .from("performance_targets")
-    .select("metric_id, target, direction")
+    .select("metric_id, target, direction, mean, sd, n")
     .eq("profile_id", profileId);
   if (error || !data) return {};
   const map: Record<string, MetricTarget> = {};
-  for (const row of data as { metric_id: string; target: number | string; direction: Direction }[]) {
-    map[row.metric_id] = { target: Number(row.target), direction: row.direction };
+  const num = (v: number | string | null) => (v == null ? null : Number(v));
+  for (const row of data as {
+    metric_id: string;
+    target: number | string;
+    direction: Direction;
+    mean: number | string | null;
+    sd: number | string | null;
+    n: number | null;
+  }[]) {
+    map[row.metric_id] = {
+      target: Number(row.target),
+      direction: row.direction,
+      mean: num(row.mean),
+      sd: num(row.sd),
+      n: row.n,
+    };
   }
   return map;
 }

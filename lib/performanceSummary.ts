@@ -1,6 +1,8 @@
+import type { TestKey } from "@/lib/testCatalogue";
 import {
   bucket,
   codTestLabel,
+  sessionDisplayName,
   formatChartAxisDate,
   is1080Session,
   isLinearSprintSession,
@@ -34,6 +36,8 @@ export type SummaryMetric = {
   sourceDate: string | null;
   /** Full "Test sub-type · date" — for a once-per-category subtitle when every metric shares one source. */
   sourceLabel: string | null;
+  /** Group-norm profiles: "Group avg 31.2 cm · 62nd percentile", shown in place of the target. */
+  targetCaption?: string | null;
 };
 
 export type SummaryCategory = {
@@ -49,6 +53,10 @@ export type Direction = "higher" | "lower";
 export type MetricTarget = {
   target: number;
   direction: Direction;
+  /** Group-norm profiles: mean, SD and n of the group's latest results. */
+  mean?: number | null;
+  sd?: number | null;
+  n?: number | null;
 };
 
 /**
@@ -74,41 +82,48 @@ export const METRIC_REGISTRY: {
   defaultTarget: number;
   /** Label contains "COD", replaced with the test actually done (5-10-5 / 5-0-5). */
   codTest?: boolean;
+  /**
+   * Protocol test this row belongs to. Rows whose test isn't in the athlete's
+   * protocol are hidden (unless "Show all tests"); null = in no protocol.
+   */
+  testKey?: TestKey | null;
 }[] = [
-  { id: "cmj_jump_height", categoryId: "cmj", categoryLabel: "CMJ", label: "Jump Height", unit: "cm", decimals: 1, direction: "higher", defaultTarget: 30 },
-  { id: "cmj_conc_peak_force", categoryId: "cmj", categoryLabel: "CMJ", label: "Conc. Peak Force", unit: "N", decimals: 0, direction: "higher", defaultTarget: 1500 },
-  { id: "cmj_propulsive_impulse", categoryId: "cmj", categoryLabel: "CMJ", label: "Propulsive Impulse", unit: "N·s", decimals: 0, direction: "higher", defaultTarget: 220 },
-  { id: "power_cmj_peak_power", categoryId: "power", categoryLabel: "Power", label: "CMJ Peak Power", unit: "W", decimals: 0, direction: "higher", defaultTarget: 3500 },
-  { id: "power_cmj_rsi_mod", categoryId: "power", categoryLabel: "Power", label: "CMJ RSI (mod)", unit: "", decimals: 2, direction: "higher", defaultTarget: 0.35 },
-  { id: "power_1080_peak_power", categoryId: "power", categoryLabel: "Power", label: "1080 Peak Power", unit: "W", decimals: 0, direction: "higher", defaultTarget: 500 },
-  { id: "speed_top_speed", categoryId: "speed", categoryLabel: "Speed", label: "Top Speed", unit: "km/h", decimals: 1, direction: "higher", defaultTarget: 30 },
-  { id: "speed_40m", categoryId: "speed", categoryLabel: "Speed", label: "1080 40m Sprint", unit: "s", decimals: 2, direction: "lower", defaultTarget: 5.6 },
+  { id: "cmj_jump_height", categoryId: "cmj", categoryLabel: "CMJ", label: "Jump Height", unit: "cm", decimals: 1, direction: "higher", defaultTarget: 30, testKey: "cmj" },
+  { id: "cmj_conc_peak_force", categoryId: "cmj", categoryLabel: "CMJ", label: "Conc. Peak Force", unit: "N", decimals: 0, direction: "higher", defaultTarget: 1500, testKey: "cmj" },
+  { id: "cmj_propulsive_impulse", categoryId: "cmj", categoryLabel: "CMJ", label: "Propulsive Impulse", unit: "N·s", decimals: 0, direction: "higher", defaultTarget: 220, testKey: "cmj" },
+  { id: "power_cmj_peak_power", categoryId: "power", categoryLabel: "Power", label: "CMJ Peak Power", unit: "W", decimals: 0, direction: "higher", defaultTarget: 3500, testKey: "cmj" },
+  { id: "power_cmj_rsi_mod", categoryId: "power", categoryLabel: "Power", label: "CMJ RSI (mod)", unit: "", decimals: 2, direction: "higher", defaultTarget: 0.35, testKey: "cmj" },
+  { id: "power_1080_peak_power", categoryId: "power", categoryLabel: "Power", label: "1080 Peak Power", unit: "W", decimals: 0, direction: "higher", defaultTarget: 500, testKey: "sprint_40m" },
+  { id: "speed_top_speed", categoryId: "speed", categoryLabel: "Speed", label: "Top Speed", unit: "km/h", decimals: 1, direction: "higher", defaultTarget: 30, testKey: "sprint_40m" },
+  { id: "speed_40m", categoryId: "speed", categoryLabel: "Speed", label: "1080 40m Sprint", unit: "s", decimals: 2, direction: "lower", defaultTarget: 5.6, testKey: "sprint_40m" },
   // Added Oct 2026 for the SS WA U13 squad, who ran a 30m sprint. PLACEHOLDER
   // target (the 40m default scaled by 30/40): set a real one per population in
   // the Targets page. The Speed card only shows the distance(s) actually tested.
-  { id: "speed_30m", categoryId: "speed", categoryLabel: "Speed", label: "1080 30m Sprint", unit: "s", decimals: 2, direction: "lower", defaultTarget: 4.2 },
-  { id: "accel_5m", categoryId: "accel", categoryLabel: "Accel", label: "1080 5m Sprint Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 1.05 },
-  { id: "accel_10m", categoryId: "accel", categoryLabel: "Accel", label: "1080 10m Sprint Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 1.85 },
+  { id: "speed_30m", categoryId: "speed", categoryLabel: "Speed", label: "1080 30m Sprint", unit: "s", decimals: 2, direction: "lower", defaultTarget: 4.2, testKey: "sprint_40m" },
+  { id: "accel_5m", categoryId: "accel", categoryLabel: "Accel", label: "1080 5m Sprint Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 1.05, testKey: "sprint_40m" },
+  { id: "accel_10m", categoryId: "accel", categoryLabel: "Accel", label: "1080 10m Sprint Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 1.85, testKey: "sprint_40m" },
   // Added Oct 2026. PLACEHOLDER target; set a real one per population in the Targets page.
-  { id: "accel_20m", categoryId: "accel", categoryLabel: "Accel", label: "1080 20m Sprint Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 3.1 },
+  { id: "accel_20m", categoryId: "accel", categoryLabel: "Accel", label: "1080 20m Sprint Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 3.1, testKey: "sprint_40m" },
   // COD rows: ids kept from when only 5-0-5 was tested, so saved targets carry over.
-  { id: "accel_505_max_accel", categoryId: "accel", categoryLabel: "Accel", label: "COD Max Accel", unit: "m/s²", decimals: 2, direction: "higher", defaultTarget: 5.0, codTest: true },
-  // Nov 2026: replaces CMJ eccentric decel RFD. PLACEHOLDER target (raw N, so
-  // it scales with body mass); set a real one per population in the Targets page.
-  { id: "decel_cmj_avg_braking_force", categoryId: "decel", categoryLabel: "Decel", label: "CMJ Avg Braking Force", unit: "N", decimals: 0, direction: "higher", defaultTarget: 1000 },
-  { id: "decel_505_max_decel", categoryId: "decel", categoryLabel: "Decel", label: "1080 COD Max Decel", unit: "m/s²", decimals: 2, direction: "higher", defaultTarget: 5.0, codTest: true },
+  { id: "accel_505_max_accel", categoryId: "accel", categoryLabel: "Accel", label: "COD Max Accel", unit: "m/s²", decimals: 2, direction: "higher", defaultTarget: 5.0, codTest: true, testKey: "cod_505" },
+  // Nov 2026: CMJ average braking force relative to body weight (Hawkins
+  // "Avg. Relative Braking Force", % of body weight). Relative so heavier
+  // athletes aren't favoured. PLACEHOLDER default target.
+  { id: "decel_cmj_avg_braking_force", categoryId: "decel", categoryLabel: "Decel", label: "CMJ Avg Braking Force", unit: "N", decimals: 0, direction: "higher", defaultTarget: 1000, testKey: "cmj" },
+  { id: "decel_cmj_rel_braking_force", categoryId: "decel", categoryLabel: "Decel", label: "CMJ Avg Rel. Braking Force", unit: "% BW", decimals: 0, direction: "higher", defaultTarget: 170, testKey: "cmj" },
+  { id: "decel_505_max_decel", categoryId: "decel", categoryLabel: "Decel", label: "1080 COD Max Decel", unit: "m/s²", decimals: 2, direction: "higher", defaultTarget: 5.0, codTest: true, testKey: "cod_505" },
   // Nov 2026: COD card no longer uses total time (changes if the athlete
   // overshoots a line). PLACEHOLDER targets; tune in the Targets page.
-  { id: "cod_top_speed", categoryId: "cod", categoryLabel: "Change of Direction", label: "COD Top Speed", unit: "km/h", decimals: 1, direction: "higher", defaultTarget: 20, codTest: true },
-  { id: "cod_0_5m_time", categoryId: "cod", categoryLabel: "Change of Direction", label: "COD 0-5m Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 1.5, codTest: true },
-  { id: "strength_hip_abduction", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Hip Abduction", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200 },
-  { id: "strength_hip_adduction", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Hip Adduction", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200 },
-  { id: "strength_knee_extension", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Knee Extension", unit: "N", decimals: 0, direction: "higher", defaultTarget: 300 },
-  { id: "strength_knee_flexion", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Knee Flexion", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200 },
+  { id: "cod_top_speed", categoryId: "cod", categoryLabel: "Change of Direction", label: "COD Top Speed", unit: "km/h", decimals: 1, direction: "higher", defaultTarget: 20, codTest: true, testKey: "cod_505" },
+  { id: "cod_0_5m_time", categoryId: "cod", categoryLabel: "Change of Direction", label: "COD 0-5m Time", unit: "s", decimals: 2, direction: "lower", defaultTarget: 1.5, codTest: true, testKey: "cod_505" },
+  { id: "strength_hip_abduction", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Hip Abduction", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200, testKey: "abductor_squeeze" },
+  { id: "strength_hip_adduction", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Hip Adduction", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200, testKey: "adductor_squeeze" },
+  { id: "strength_knee_extension", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Knee Extension", unit: "N", decimals: 0, direction: "higher", defaultTarget: 300, testKey: null },
+  { id: "strength_knee_flexion", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Knee Flexion", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200, testKey: "iso_hamstring" },
   // Added Aug 2026 for Brett's new "TS Iso Test Groin Squeeze" Hawkins tag —
   // no prior data to derive a clinical target from, so this mirrors the
   // hip abduction/adduction default (200N). Adjust once real readings come in.
-  { id: "strength_groin_squeeze", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Groin Squeeze", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200 },
+  { id: "strength_groin_squeeze", categoryId: "strength", categoryLabel: "Strength (Isometric)", label: "Groin Squeeze", unit: "N", decimals: 0, direction: "higher", defaultTarget: 200, testKey: "adductor_squeeze" },
 ];
 
 const METRIC_BY_ID = new Map(METRIC_REGISTRY.map((m) => [m.id, m]));
@@ -154,6 +169,64 @@ export function tierForRatio(ratio: number | null): SummaryTier {
   if (ratio >= 0.9) return "building";
   if (ratio >= 0.75) return "developing";
   return "needs_work";
+}
+
+// ── Group norms (bell curve) ────────────────────────────────────────────────
+// A group-norm profile scores each athlete by where they sit on their group's
+// curve (z-score) instead of a fixed ±% band around one target: sprint times
+// spread far less than jump heights, so a fixed % band was too harsh on one
+// and too soft on the other. Cut-offs split a normal curve into equal fifths,
+// so roughly 20% of the group lands in each tier and the very best / worst
+// don't set the ends of the scale.
+const Z_CUTS = [-0.84, -0.25, 0.25, 0.84] as const;
+
+function tierForZ(z: number): SummaryTier {
+  if (z < Z_CUTS[0]) return "needs_work";
+  if (z < Z_CUTS[1]) return "developing";
+  if (z <= Z_CUTS[2]) return "building";
+  if (z <= Z_CUTS[3]) return "good";
+  return "excellent";
+}
+
+/** Standard normal CDF (Abramowitz & Stegun 7.1.26, |error| < 1.5e-7). */
+function normCdf(z: number): number {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erf =
+    1 - (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t) * Math.exp(-x * x);
+  return z >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
+}
+
+function ordinal(n: number): string {
+  const v = n % 100;
+  const suffix = v >= 11 && v <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${suffix}`;
+}
+
+export function isNormTarget(t: MetricTarget): boolean {
+  return t.mean != null && t.sd != null && Number.isFinite(t.mean) && Number.isFinite(t.sd) && t.sd > 0;
+}
+
+/**
+ * Tier, bar fill and caption for a value. Group-norm targets: tier by z-score,
+ * bar = percentile in the group. Fixed targets: tier by ratio to target.
+ */
+export function scoreValue(
+  value: number | null,
+  t: MetricTarget,
+  decimals: number,
+  unit: string
+): { ratio: number | null; tier: SummaryTier; caption: string | null } {
+  if (isNormTarget(t)) {
+    const avg = `Group avg ${t.mean!.toFixed(decimals)}${unit ? ` ${unit}` : ""}`;
+    if (value == null || !Number.isFinite(value)) return { ratio: null, tier: "no_data", caption: avg };
+    const z = ((value - t.mean!) / t.sd!) * (t.direction === "higher" ? 1 : -1);
+    const pct = normCdf(z);
+    const pctLabel = Math.min(99, Math.max(1, Math.round(pct * 100)));
+    return { ratio: pct, tier: tierForZ(z), caption: `${avg} · ${ordinal(pctLabel)} percentile` };
+  }
+  const ratio = ratioOf(value, t.target, t.direction);
+  return { ratio, tier: tierForRatio(ratio), caption: null };
 }
 
 function statusForTier(tier: SummaryTier): SummaryStatus {
@@ -316,9 +389,11 @@ function sourceLabel(s: ReportSessionRow | null): string | null {
   if (!s || !s.session_date) return null;
   // 1080 names a session after its first set, so a sprint read from a session
   // that started with the 5-10-5 would be labelled "5-10-5". COD rows set their
-  // own label (codTest), so prefer the non-COD exercise name here.
+  // own label (codTest), so name the non-COD set here, in plain words.
   const nonCod = (s.exercise_names ?? []).find((n) => !/5-1?0-5/.test(n));
-  const sub = cleanSubType(nonCod ?? s.test_sub_type);
+  const sub = bucket(s.source) === "1080"
+    ? sessionDisplayName({ ...s, exercise_names: nonCod ? [nonCod] : s.exercise_names })
+    : cleanSubType(s.test_sub_type);
   return `${sub || "Session"} · ${formatChartAxisDate(s.session_date)}`;
 }
 
@@ -368,16 +443,18 @@ function latestIsoForMovement(
 export function computePerformanceSummary(
   sessions: ReportSessionRow[],
   metricsBySession: Map<string, ReportMetricRow[]>,
-  targetOverrides?: Record<string, MetricTarget>
+  targetOverrides?: Record<string, MetricTarget>,
+  /** Protocol filter (see summaryTestFilter). Omit to show every row. */
+  includeTest?: (key: TestKey | null) => boolean
 ): SummaryCategory[] {
   const resolveTarget = (id: string) => resolveMetricTarget(id, targetOverrides);
 
   function metric(id: string, value: number | null, source: ReportSessionRow | null): SummaryMetric {
     const def = METRIC_BY_ID.get(id);
     if (!def) throw new Error(`Unknown performance summary metric id: ${id}`);
-    const { target, direction } = resolveTarget(id);
-    const ratio = ratioOf(value, target, direction);
-    const tier = tierForRatio(ratio);
+    const resolved = resolveTarget(id);
+    const { target, direction } = resolved;
+    const { ratio, tier, caption } = scoreValue(value, resolved, def.decimals, def.unit);
     const date = sourceDate(source);
     return {
       id,
@@ -395,6 +472,7 @@ export function computePerformanceSummary(
       // COD rows can come from a session named after its first set (e.g.
       // "Running (LR)"), so label them with the COD test instead.
       sourceLabel: def.codTest && date ? `${codLabel} · ${date}` : sourceLabel(source),
+      targetCaption: caption,
     };
   }
 
@@ -407,7 +485,8 @@ export function computePerformanceSummary(
   ): SummaryMetric {
     const def = METRIC_BY_ID.get(id);
     if (!def) throw new Error(`Unknown performance summary metric id: ${id}`);
-    const { target, direction } = resolveTarget(id);
+    const resolved = resolveTarget(id);
+    const { target, direction } = resolved;
     // "Weaker" side is whichever value is further from the target — for a
     // higher-is-better metric (force) that's the min; for a lower-is-better
     // metric (sprint time) the worse side is the *larger* value.
@@ -417,8 +496,7 @@ export function computePerformanceSummary(
           ? Math.min(left, right)
           : Math.max(left, right)
         : left ?? right ?? null;
-    const ratio = ratioOf(weaker, target, direction);
-    const tier = tierForRatio(ratio);
+    const { ratio, tier, caption } = scoreValue(weaker, resolved, def.decimals, def.unit);
     const lStr = left != null ? left.toFixed(def.decimals) : "—";
     const rStr = right != null ? right.toFixed(def.decimals) : "—";
     const displayValue = left == null && right == null ? "—" : `L ${lStr} · R ${rStr}${def.unit ? ` ${def.unit}` : ""}`;
@@ -430,6 +508,7 @@ export function computePerformanceSummary(
       displayValue,
       target,
       targetLabel: `${direction === "higher" ? "≥" : "≤"} ${target}${def.unit ? ` ${def.unit}` : ""} (weaker side)`,
+      targetCaption: caption ? `${caption} (weaker side)` : null,
       ratio,
       status: statusForTier(tier),
       tier,
@@ -527,6 +606,7 @@ export function computePerformanceSummary(
   const peakPropPower = cmj("fp_peak_propulsive_power");
   const mrsi = cmj("fp_mrsi");
   const avgBrakingForce = cmj("fp_avg_braking_force");
+  const relBrakingForce = cmj("fp_avg_relative_braking_force");
 
   const categories: SummaryCategory[] = [
     withCommonSource("cmj", "CMJ", [
@@ -548,6 +628,7 @@ export function computePerformanceSummary(
     ]),
     withCommonSource("decel", "Decel", [
       metric("decel_cmj_avg_braking_force", avgBrakingForce.value, avgBrakingForce.source),
+      metric("decel_cmj_rel_braking_force", relBrakingForce.value, relBrakingForce.source),
       metric("decel_505_max_decel", codDecelMax.value, codDecelMax.source),
     ]),
     withCommonSource("cod", "Change of Direction", [
@@ -566,5 +647,28 @@ export function computePerformanceSummary(
     ),
   ];
 
-  return categories;
+  return includeTest ? filterByProtocol(categories, includeTest) : categories;
+}
+
+/**
+ * Drops rows whose test isn't in the protocol, then rows with no data when a
+ * row for the same test does have data (e.g. hip adduction vs groin squeeze,
+ * both adductor tests), then empty categories.
+ */
+function filterByProtocol(
+  categories: SummaryCategory[],
+  includeTest: (key: TestKey | null) => boolean
+): SummaryCategory[] {
+  const keyOf = (id: string) => METRIC_BY_ID.get(id)?.testKey;
+  return categories
+    .map((c) => {
+      const kept = c.metrics.filter((m) => {
+        const k = keyOf(m.id);
+        return k === undefined || includeTest(k);
+      });
+      const testsWithData = new Set(kept.filter((m) => m.value != null).map((m) => keyOf(m.id)));
+      const metrics = kept.filter((m) => m.value != null || !testsWithData.has(keyOf(m.id)));
+      return { ...c, metrics };
+    })
+    .filter((c) => c.metrics.length > 0);
 }

@@ -294,7 +294,7 @@ export function computeBestInRangeData(
       t: new Date(s.session_date!).getTime(),
       v: metricAggregate(metricsBySession, s.id, "top_speed", "max"),
     }));
-  const r1 = bestHigherInSeries(ts, (v) => `${v.toFixed(2)} m/s`);
+  const r1 = bestHigherInSeries(ts, (v) => `${(v * 3.6).toFixed(1)} km/h`);
   if (r1) linear.push({ metric: "Top Speed", ...r1 });
   const pf = linearSessions
     .filter((s) => s.session_date)

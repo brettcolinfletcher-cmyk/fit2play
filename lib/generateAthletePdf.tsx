@@ -20,6 +20,7 @@ import {
 } from "@/lib/performanceSummary";
 import { fetchTargetOverridesForAthlete } from "@/lib/performanceTargets";
 import { protocolIncludes, resolveAthleteProtocol } from "@/lib/protocols";
+import { summaryTestFilter } from "@/lib/athleteViewSettings";
 import { DIALS } from "@/lib/testCatalogue";
 import type { RankRow } from "@/components/athletes/TeamRankDials";
 import type { PdfRankDial } from "@/components/athletes/pdf/charts/PdfRankDials";
@@ -197,9 +198,11 @@ export async function generateAthletePdfBlob(
           criteria
         )
       : null;
+  const athleteProtocol =
+    mode === "best" ? await resolveAthleteProtocol(supabase, athlete.id).catch(() => null) : null;
   const performanceSummary: SummaryCategory[] | null =
     mode === "best"
-      ? computePerformanceSummary(scopeSessions, metricsBySession, targetOverrides)
+      ? computePerformanceSummary(scopeSessions, metricsBySession, targetOverrides, summaryTestFilter(athleteProtocol))
       : null;
 
   // Speed dials: the same ranking the dashboard shows (athlete_cohort_ranks,
@@ -208,10 +211,8 @@ export async function generateAthletePdfBlob(
   let rankDials: PdfRankDial[] | null = null;
   if (mode === "best") {
     try {
-      const [protocol, rankRes] = await Promise.all([
-        resolveAthleteProtocol(supabase, athlete.id).catch(() => null),
-        supabase.rpc("athlete_cohort_ranks", { p_athlete_id: athlete.id, p_comparison: null }),
-      ]);
+      const protocol = athleteProtocol;
+      const rankRes = await supabase.rpc("athlete_cohort_ranks", { p_athlete_id: athlete.id, p_comparison: null });
       const rows = (rankRes.data ?? []) as RankRow[];
       const byMetric = new Map(rows.map((r) => [r.metric, r] as const));
       const built: PdfRankDial[] = DIALS.filter((d) =>

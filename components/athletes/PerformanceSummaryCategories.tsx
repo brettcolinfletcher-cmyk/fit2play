@@ -166,7 +166,7 @@ export default function PerformanceSummaryCategories({
                       {m.displayValue}
                     </p>
                     <p className="shrink-0 text-right text-[0.68rem] tabular-nums text-slate-500">
-                      Target {m.targetLabel}
+                      {m.targetCaption ?? `Target ${m.targetLabel}`}
                     </p>
                   </div>
                   <ProgressBar ratio={m.ratio} tier={m.tier} tone={tone} />

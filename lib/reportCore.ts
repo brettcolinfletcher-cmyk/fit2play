@@ -282,6 +282,40 @@ export function codTestLabel(sessions: (ReportSessionRow | null | undefined)[]):
   return "COD";
 }
 
+/**
+ * Plain-words name for a session, for anyone reading a report. 1080 names a
+ * session after its first set ("Running (LR)", "5-10-5 Assisted start"), so
+ * list every set in plain words instead: e.g. "30 m sprint + 5-10-5". The
+ * sprint distance comes from the reps when metric rows are passed.
+ */
+export function sessionDisplayName(
+  s: Pick<ReportSessionRow, "test_type" | "test_sub_type" | "exercise_names" | "source">,
+  rows?: ReportMetricRow[]
+): string {
+  const names = s.exercise_names?.length ? s.exercise_names : s.test_sub_type ? [s.test_sub_type] : [];
+  if (names.length === 0) return s.test_type ?? "Session";
+  if ((s.source ?? "").toLowerCase().startsWith("1080")) {
+    let sprintM: number | null = null;
+    for (const r of rows ?? []) {
+      if (r.key === "total_distance" && r.value != null && r.value >= 9.5) {
+        const m = Math.round(r.value / 5) * 5;
+        if (sprintM == null || m > sprintM) sprintM = m;
+      }
+    }
+    const sprint = sprintM ? `${sprintM} m sprint` : "Sprint";
+    const plain = names.map((raw) => {
+      const n = raw.toLowerCase();
+      if (n.includes("5-10-5")) return "5-10-5";
+      if (n.includes("5-0-5")) return "5-0-5";
+      if (n.includes("10m acceleration")) return "10 m acceleration";
+      if (/(running|linear)/.test(n)) return n.includes("resist") ? `${sprint} (resisted)` : sprint;
+      return raw.replace(/:\d+$/, "").trim();
+    });
+    return [...new Set(plain)].join(" + ");
+  }
+  return names.map((n) => n.replace(/:\d+$/, "").trim()).join(" + ");
+}
+
 /** Rows belonging only to reps of the given kind (see classify1080Reps). */
 export function rowsOfRepKind<T extends ReportMetricRow>(
   label: string | null | undefined,

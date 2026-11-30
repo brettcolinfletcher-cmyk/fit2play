@@ -27,8 +27,7 @@ import {
 } from "@/lib/performanceBands";
 import {
   resolveMetricTarget,
-  ratioOf,
-  tierForRatio,
+  scoreValue,
   TIER_LABELS,
   type MetricTarget,
   type SummaryTier,
@@ -499,8 +498,7 @@ function tierTagForMetric(
   targetOverrides: Record<string, MetricTarget> | undefined
 ): PdfTierTag | null {
   if (value == null || !Number.isFinite(value)) return null;
-  const { target, direction } = resolveMetricTarget(metricId, targetOverrides);
-  const tier = tierForRatio(ratioOf(value, target, direction));
+  const { tier } = scoreValue(value, resolveMetricTarget(metricId, targetOverrides), 2, "");
   if (tier === "no_data") return null;
   return { tier, label: TIER_LABELS[tier] };
 }
@@ -514,6 +512,9 @@ function formatValueWithUnit(value: number | null, unit: string): string {
       break;
     case "m/s":
       formatted = value.toFixed(2);
+      break;
+    case "km/h":
+      formatted = value.toFixed(1);
       break;
     case "m/s\u00b2":
       formatted = value.toFixed(2);
@@ -618,7 +619,8 @@ function findingFromSeries(
     label,
     value: formatValueWithUnit(latest.value, unit),
     dateLabel: formatChartAxisDate(latest.date),
-    band: bandTagForMetric(metricKeyForBand, latest.value, bands, sessionTestType),
+    // Bands are stored in m/s; top speed is shown in km/h.
+    band: bandTagForMetric(metricKeyForBand, unit === "km/h" ? latest.value / 3.6 : latest.value, bands, sessionTestType),
     tier: tierMetricId ? tierTagForMetric(tierMetricId, latest.value, targetOverrides) : null,
     delta,
   };
@@ -710,19 +712,21 @@ export function buildPdfReportContext(
     "sprint_top_speed",
     "sprint",
     "Top speed",
-    "m/s",
+    "km/h",
     "top_speed",
     "linear_sprint_unresisted",
     false,
     sessions,
     (s) => isLinearSprintSession(s, metricsNorm as Map<string, ReportMetricRow[]>),
-    (s) =>
-      metricAggregate(
+    (s) => {
+      const v = metricAggregate(
         metricsNorm as Map<string, ReportMetricRow[]>,
         s.id,
         "top_speed",
         "max"
-      ),
+      );
+      return v == null ? null : v * 3.6; // shown in km/h
+    },
     bands,
     metricsNorm
   );

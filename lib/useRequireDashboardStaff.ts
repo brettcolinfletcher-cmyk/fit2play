@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@supabase/supabase-js";
+import { supabase } from "@/lib/supabaseClient";
 
 /**
  * Client gate for routes that only staff may access. Redirects non-staff to
@@ -16,13 +16,11 @@ export function useRequireDashboardStaff() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
+            // Stored session, no network round trip. Page data is still protected by RLS.
       const {
-        data: { user },
-      } = await supabase.auth.getUser();
+        data: { session },
+      } = await supabase.auth.getSession();
+      const user = session?.user ?? null;
       if (cancelled) return;
       if (!user) {
         router.replace("/login");

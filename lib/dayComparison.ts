@@ -105,6 +105,8 @@ const spec = (
   higherBetter: agg === "max",
 });
 
+const msToKmh = (v: number) => v * 3.6;
+
 const JUMP_HEIGHT = spec(
   "jump_height",
   "Jump height",
@@ -116,7 +118,7 @@ const JUMP_HEIGHT = spec(
 
 const SPECS: Record<CompareFamily, MetricSpec[]> = {
   sprint: [
-    spec("top_speed", "Top speed", "top_speed", "max", "m/s", 2),
+    spec("top_speed", "Top speed", [{ key: "top_speed", tx: msToKmh }], "max", "km/h", 1),
     spec("accel_max", "Max acceleration", "accel_max", "max", "m/s²", 2),
     spec("split_0_5", "0–5 m", "split_0_5m_time", "min", "s", 2),
     spec("split_10", "0–10 m", "split_10m_time", "min", "s", 2),
@@ -129,12 +131,12 @@ const SPECS: Record<CompareFamily, MetricSpec[]> = {
   cod: [
     // No total time (Nov 2026): it changes when an athlete overshoots a line.
     spec("cod_0_5", "0–5 m", "cod_0_5m_time", "min", "s", 2),
-    spec("top_speed", "Top speed", "top_speed", "max", "m/s", 2),
+    spec("top_speed", "Top speed", [{ key: "top_speed", tx: msToKmh }], "max", "km/h", 1),
     spec("decel_max", "Peak deceleration", "decel_max", "max", "m/s²", 2),
     spec("accel_max", "Peak re-acceleration", "accel_max", "max", "m/s²", 2),
   ],
   speed_other: [
-    spec("top_speed", "Top speed", "top_speed", "max", "m/s", 2),
+    spec("top_speed", "Top speed", [{ key: "top_speed", tx: msToKmh }], "max", "km/h", 1),
     spec("accel_max", "Max acceleration", "accel_max", "max", "m/s²", 2),
     spec("split_0_5", "0–5 m", "split_0_5m_time", "min", "s", 2),
     spec("split_10", "0–10 m", "split_10m_time", "min", "s", 2),

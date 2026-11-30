@@ -669,7 +669,7 @@ function PerformanceSummarySection({
                         <View style={styles.sumRowRight}>
                           <Text style={styles.sumValue}>{plainValue(m.displayValue)}</Text>
                           {showTargets ? (
-                            <Text style={styles.sumTarget}>{plainTarget(m.targetLabel)}</Text>
+                            <Text style={styles.sumTarget}>{m.targetCaption ?? plainTarget(m.targetLabel)}</Text>
                           ) : null}
                         </View>
                       </View>

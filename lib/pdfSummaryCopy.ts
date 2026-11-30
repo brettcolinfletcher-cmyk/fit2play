@@ -31,6 +31,7 @@ export const PDF_METRIC_COPY: Record<string, { label: string; hint: string }> = 
   accel_20m: { label: "20 m sprint time", hint: "Time to cover 20 metres" },
   accel_505_max_accel: { label: "Peak acceleration", hint: "How quickly they can speed up out of a turn" },
   decel_cmj_avg_braking_force: { label: "Jump braking force", hint: "Average force used to slow the body down in the jump" },
+  decel_cmj_rel_braking_force: { label: "Jump braking force (per body weight)", hint: "Jump braking force relative to body weight, so athletes of different sizes compare fairly" },
   decel_505_max_decel: { label: "Peak braking", hint: "How hard they can slow down into a turn" },
   cod_top_speed: { label: "Change of direction top speed", hint: "Fastest speed reached between turns" },
   cod_0_5m_time: { label: "Change of direction 0-5 m", hint: "Time to cover 5 m out of a turn" },

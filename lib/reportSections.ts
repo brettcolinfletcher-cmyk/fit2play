@@ -86,14 +86,13 @@ export const ALL_CRITERIA: CriteriaResolver = {
 };
 
 export async function fetchReportCriteria(athleteId: string): Promise<CriteriaResolver> {
-  const { data: defs } = await supabase
-    .from("report_criteria_defaults")
-    .select("section, sub_key, is_criterion_default, lsi_pass");
-
-  const { data: rows } = await supabase
-    .from("athlete_report_sections")
-    .select("section, sub_key, is_criterion, lsi_pass")
-    .eq("athlete_id", athleteId);
+  const [{ data: defs }, { data: rows }] = await Promise.all([
+    supabase.from("report_criteria_defaults").select("section, sub_key, is_criterion_default, lsi_pass"),
+    supabase
+      .from("athlete_report_sections")
+      .select("section, sub_key, is_criterion, lsi_pass")
+      .eq("athlete_id", athleteId),
+  ]);
 
   const dMap = new Map<string, { crit: boolean; pass: number }>();
   for (const d of defs ?? []) {

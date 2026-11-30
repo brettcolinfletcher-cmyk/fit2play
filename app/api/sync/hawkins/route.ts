@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { runHawkinsSync } from "@/lib/sync/hawkinsSync";
 import { staffOrServerAuthorized } from "@/lib/routeAuth";
+import { recomputeGroupNorms } from "@/lib/performanceNorms";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -79,7 +80,12 @@ export async function GET(request: Request) {
   const supabase = serviceClient();
   const range = parseBackfillRange(request);
   const result = await runHawkinsSync(supabase, range);
-  return NextResponse.json(result);
+  // New results move the group norms; a failure here must not fail the sync.
+  const norms = await recomputeGroupNorms(supabase).catch((e) => {
+    console.warn("[norms] recalculation failed:", e instanceof Error ? e.message : e);
+    return null;
+  });
+  return NextResponse.json({ ...result, normGroups: norms?.length ?? null });
 }
 
 export async function POST(request: Request) {
@@ -89,7 +95,12 @@ export async function POST(request: Request) {
   const supabase = serviceClient();
   const range = parseBackfillRange(request);
   const result = await runHawkinsSync(supabase, range);
-  return NextResponse.json(result);
+  // New results move the group norms; a failure here must not fail the sync.
+  const norms = await recomputeGroupNorms(supabase).catch((e) => {
+    console.warn("[norms] recalculation failed:", e instanceof Error ? e.message : e);
+    return null;
+  });
+  return NextResponse.json({ ...result, normGroups: norms?.length ?? null });
 }
 
 // Manual backfill: /api/sync/hawkins?secret=...&from=<unixSeconds>&to=<unixSeconds>

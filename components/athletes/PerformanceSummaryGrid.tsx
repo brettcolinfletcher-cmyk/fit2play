@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { computePerformanceSummary, type MetricTarget } from "@/lib/performanceSummary";
+import type { TestKey } from "@/lib/testCatalogue";
 import {
   fetchTargetOverridesForAthlete,
   fetchTargetProfiles,
@@ -22,6 +23,8 @@ type Props = {
   onProfileChange?: (profileId: string | null) => void;
   /** Follows the athlete's card_theme so this panel matches the latest-results cards. */
   tone?: "light" | "dark";
+  /** Protocol row filter (summaryTestFilter); omit to show every row. */
+  includeTest?: (key: TestKey | null) => boolean;
 };
 
 /**
@@ -39,6 +42,7 @@ export default function PerformanceSummaryGrid({
   sectionComment,
   onProfileChange,
   tone = "dark",
+  includeTest,
 }: Props) {
   const [profiles, setProfiles] = useState<TargetProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(targetProfileId);
@@ -81,8 +85,8 @@ export default function PerformanceSummaryGrid({
   }, [activeProfileId]);
 
   const categories = useMemo(
-    () => computePerformanceSummary(sessions, metricsBySession, targets),
-    [sessions, metricsBySession, targets]
+    () => computePerformanceSummary(sessions, metricsBySession, targets, includeTest),
+    [sessions, metricsBySession, targets, includeTest]
   );
 
   async function handleProfileChange(nextId: string) {

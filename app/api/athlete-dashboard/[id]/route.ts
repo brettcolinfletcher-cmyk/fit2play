@@ -6,6 +6,7 @@ import type { NormalizedSession } from "@/lib/athleteDashboardData";
 import { computePerformanceSummary } from "@/lib/performanceSummary";
 import { fetchTargetOverridesForAthlete } from "@/lib/performanceTargets";
 import { resolveAthleteProtocol } from "@/lib/protocols";
+import { summaryTestFilter } from "@/lib/athleteViewSettings";
 import type { ReportMetricRow, ReportSessionRow } from "@/lib/athleteReportData";
 import { logAthleteView } from "@/lib/audit";
 
@@ -221,7 +222,7 @@ export async function GET(
       supabase,
       (athlete as { target_profile_id?: string | null }).target_profile_id ?? null
     );
-    performanceSummary = computePerformanceSummary(sessionRows, metricsBySession, targets);
+    performanceSummary = computePerformanceSummary(sessionRows, metricsBySession, targets, summaryTestFilter(protocol));
   }
 
   return NextResponse.json({
