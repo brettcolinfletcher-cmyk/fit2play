@@ -16,6 +16,7 @@
 import { DIALS, type TestKey } from "@/lib/testCatalogue";
 import { resolveBandForMetric, type NormalizedPerformanceBand } from "@/lib/performanceBands";
 import { computeRetestDue, type RetestRow } from "@/lib/retestDue";
+import { tierForZ, type SummaryTier } from "@/lib/performanceSummary";
 
 export type TeamMetricKey = "max_speed" | "acceleration" | "deceleration" | "cod" | "jump_height" | "adductor";
 
@@ -69,8 +70,24 @@ const BAND_SOURCE: Partial<Record<TeamMetricKey, { key: string; testType: string
 export const LSI_FLAG_BELOW = 90;
 export const DROP_FLAG_PCT = 10;
 
-export type Tone = "elite" | "good" | "fair" | "poor" | "neutral";
-export type ColourMode = "bands" | "squad";
+export type Tone =
+  | "elite"
+  | "good"
+  | "fair"
+  | "poor"
+  | "neutral"
+  // Group bell curve (same five tiers as the athlete performance summary).
+  | "excellent"
+  | "building"
+  | "developing"
+  | "needs_work";
+export type ColourMode = "bands" | "squad" | "norms";
+
+/** One metric's bell curve for the squad's age group (team_group_norms()). */
+export type TeamNormStat = { mean: number; sd: number; n: number };
+
+/** Age-group norms for the team report, e.g. "Soccer · Male · U13". */
+export type TeamNorms = { label: string; byMetric: Partial<Record<TeamMetricKey, TeamNormStat>> };
 
 /** One row from team_test_results(). Numerics may arrive as strings. */
 export type TeamResultRow = {
@@ -101,6 +118,8 @@ export type TeamReportInput = {
   protocolTests: TestKey[] | null;
   colourMode: ColourMode;
   bands: NormalizedPerformanceBand[];
+  /** Age-group bell curve, used when colourMode is "norms". */
+  norms?: TeamNorms | null;
 };
 
 export type TeamCell = {
@@ -123,7 +142,7 @@ export type TeamRow = {
 
 export type TeamRanking = {
   metric: TeamMetricDef;
-  top: { name: string; value: number; rank: number }[];
+  top: { name: string; value: number; rank: number; tone: Tone }[];
   average: number | null;
   count: number;
 };
@@ -154,6 +173,10 @@ export type TeamReport = {
   flags: TeamFlag[];
   coverage: TeamCoverage;
   colourMode: ColourMode;
+  /** Comparison group when colourMode is "norms", e.g. "Soccer · Male · U13". */
+  normsLabel: string | null;
+  /** Metrics with too few results in the group for a bell curve (shown uncoloured). */
+  unnormedMetrics: string[];
 };
 
 function num(v: number | string | null | undefined): number | null {
@@ -186,6 +209,26 @@ export function bandTone(metric: TeamMetricKey, value: number | null, bands: Nor
   if (!src || value == null) return "neutral";
   const band = resolveBandForMetric(src.key, value * src.scale, bands, src.testType);
   return toneFromLabel(band?.label);
+}
+
+const TIER_TO_TONE: Record<SummaryTier, Tone> = {
+  excellent: "excellent",
+  good: "good",
+  building: "building",
+  developing: "developing",
+  needs_work: "needs_work",
+  no_data: "neutral",
+};
+
+/**
+ * Group bell curve: where the value sits on the age group's curve (z-score),
+ * split into fifths like the athlete performance summary: about 20% of the
+ * group in each tier.
+ */
+export function normTone(def: TeamMetricDef, value: number | null, stat: TeamNormStat | undefined): Tone {
+  if (value == null || !stat || !(stat.sd > 0)) return "neutral";
+  const z = ((value - stat.mean) / stat.sd) * (def.lowerIsBetter ? -1 : 1);
+  return TIER_TO_TONE[tierForZ(z)];
 }
 
 /** Squad thirds: top third green, middle amber, bottom red. */
@@ -260,7 +303,9 @@ export function buildTeamReport(input: TeamReportInput): TeamReport {
       const tone =
         input.colourMode === "squad"
           ? squadTone(rank, counts.get(m.metric) ?? 0)
-          : bandTone(m.metric, value, input.bands);
+          : input.colourMode === "norms"
+            ? normTone(m, value, input.norms?.byMetric[m.metric])
+            : bandTone(m.metric, value, input.bands);
       cells[m.metric] = {
         value,
         date: r?.d ?? null,
@@ -274,8 +319,13 @@ export function buildTeamReport(input: TeamReportInput): TeamReport {
 
   const rankings: TeamRanking[] = metrics.map((m) => {
     const vals = rows
-      .map((r) => ({ name: r.name, value: r.cells[m.metric]?.value ?? null, rank: r.cells[m.metric]?.rank ?? null }))
-      .filter((x): x is { name: string; value: number; rank: number } => x.value != null && x.rank != null)
+      .map((r) => ({
+        name: r.name,
+        value: r.cells[m.metric]?.value ?? null,
+        rank: r.cells[m.metric]?.rank ?? null,
+        tone: r.cells[m.metric]?.tone ?? ("neutral" as Tone),
+      }))
+      .filter((x): x is { name: string; value: number; rank: number; tone: Tone } => x.value != null && x.rank != null)
       .sort((x, y) => x.rank - y.rank || x.name.localeCompare(y.name));
     const sum = vals.reduce((s, x) => s + x.value, 0);
     return {
@@ -358,6 +408,9 @@ export function buildTeamReport(input: TeamReportInput): TeamReport {
     flags,
     coverage: { tested, missed, incomplete, retest },
     colourMode: input.colourMode,
+    normsLabel: input.colourMode === "norms" ? input.norms?.label ?? null : null,
+    unnormedMetrics:
+      input.colourMode === "norms" ? metrics.filter((m) => !input.norms?.byMetric[m.metric]).map((m) => m.label) : [],
   };
 }
 

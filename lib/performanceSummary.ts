@@ -180,7 +180,7 @@ export function tierForRatio(ratio: number | null): SummaryTier {
 // don't set the ends of the scale.
 const Z_CUTS = [-0.84, -0.25, 0.25, 0.84] as const;
 
-function tierForZ(z: number): SummaryTier {
+export function tierForZ(z: number): SummaryTier {
   if (z < Z_CUTS[0]) return "needs_work";
   if (z < Z_CUTS[1]) return "developing";
   if (z <= Z_CUTS[2]) return "building";

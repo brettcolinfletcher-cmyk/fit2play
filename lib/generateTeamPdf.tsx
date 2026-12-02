@@ -11,6 +11,8 @@ import {
   defaultRound,
   type ColourMode,
   type LsiReading,
+  type TeamMetricKey,
+  type TeamNorms,
   type TeamResultRow,
 } from "@/lib/teamReport";
 
@@ -33,6 +35,8 @@ export type TeamPdfData = {
   protocolTests: TestKey[] | null;
   bands: NormalizedPerformanceBand[];
   round: { from: string; to: string } | null;
+  /** Age-group bell curve for this squad, or null when there isn't one. */
+  norms: TeamNorms | null;
 };
 
 async function pagedIn<T>(
@@ -81,14 +85,27 @@ export async function loadTeamPdfData(teamId: string): Promise<TeamPdfData> {
     .map((a) => ({ id: a.id, name: `${a.first_name ?? ""} ${a.last_name ?? ""}`.trim() || "Athlete" }));
   const ids = athletes.map((a) => a.id);
 
-  const [resultsRes, bandsRes, protoRes] = await Promise.all([
+  const [resultsRes, bandsRes, protoRes, normsRes] = await Promise.all([
     supabase.rpc("team_test_results", { p_team_id: teamId }),
     supabase.from("performance_bands").select("*"),
     team.protocol_id
       ? supabase.from("protocol_tests").select("test_key").eq("protocol_id", team.protocol_id)
       : Promise.resolve({ data: null, error: null }),
+    supabase.rpc("team_group_norms", { p_team_id: teamId }),
   ]);
   if (resultsRes.error) throw new Error(resultsRes.error.message);
+
+  // Optional: a squad with no age group / sex in its name simply has no norms.
+  type NormRow = { metric: string; mean: number | string; sd: number | string; n: number; group_label: string };
+  const normRows = (normsRes.error ? [] : (normsRes.data ?? [])) as NormRow[];
+  const norms: TeamNorms | null = normRows.length
+    ? {
+        label: normRows[0]!.group_label,
+        byMetric: Object.fromEntries(
+          normRows.map((r) => [r.metric as TeamMetricKey, { mean: Number(r.mean), sd: Number(r.sd), n: r.n }])
+        ),
+      }
+    : null;
 
   const bands = ((bandsRes.data ?? []) as Record<string, unknown>[])
     .map(normalizePerformanceBandRow)
@@ -160,6 +177,7 @@ export async function loadTeamPdfData(teamId: string): Promise<TeamPdfData> {
     protocolTests,
     bands,
     round: defaultRound(testDates),
+    norms,
   };
 }
 
@@ -181,6 +199,7 @@ export async function generateTeamPdfBlob(
     protocolTests: data.protocolTests,
     colourMode: opts.colourMode,
     bands: data.bands,
+    norms: data.norms,
   });
   return pdf(
     <TeamPdfDocument report={report} comment={opts.comment.trim() || null} generatedLabel={formatDay(today)} />

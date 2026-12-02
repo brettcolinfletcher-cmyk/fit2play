@@ -33,9 +33,9 @@ export default function TeamReportModal({
         const today = perthToday();
         setFrom(d.round?.from ?? today);
         setTo(d.round?.to ?? today);
-        // Bands are adult norms, so only default to them for adult teams.
-        // Juniors and teams with no level set get squad thirds.
-        setColourMode(d.level && d.level !== "junior" ? "bands" : "squad");
+        // Default: the age group's bell curve when the squad has one. Otherwise
+        // bands for adult teams (bands are adult norms), squad thirds for juniors.
+        setColourMode(d.norms ? "norms" : d.level && d.level !== "junior" ? "bands" : "squad");
       })
       .catch((e: unknown) => {
         if (!cancelled) setLoadError(e instanceof Error ? e.message : "Could not load team data");
@@ -60,6 +60,7 @@ export default function TeamReportModal({
       protocolTests: data.protocolTests,
       colourMode,
       bands: data.bands,
+      norms: data.norms,
     });
   }, [data, from, to, colourMode]);
 
@@ -128,11 +129,16 @@ export default function TeamReportModal({
                 onChange={(e) => setColourMode(e.target.value as ColourMode)}
                 className={input}
               >
+                {data.norms ? (
+                  <option value="norms">Group bell curve ({data.norms.label})</option>
+                ) : null}
                 <option value="bands">Performance bands (Elite / Good / Fair / Poor)</option>
                 <option value="squad">Squad thirds (top / middle / bottom)</option>
               </select>
               <span className="mt-1 block text-slate-500">
-                Bands are adult norms and only exist for max speed, acceleration and CMJ. Squad thirds suits juniors.
+                {colourMode === "norms"
+                  ? "Each result is graded against the whole age group's results (both squads where there are two): about 20% of the group in each of five colours."
+                  : "Bands are adult norms and only exist for max speed, acceleration and CMJ. Squad thirds suits juniors."}
               </span>
             </label>
 

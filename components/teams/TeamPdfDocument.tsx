@@ -23,7 +23,20 @@ const TONE_BG: Record<Tone, string> = {
   fair: "#fde68a",
   poor: "#fecaca",
   neutral: "#ffffff",
+  // Group bell curve: graded green to red, middle fifth neutral grey.
+  excellent: "#86efac",
+  building: "#e5e7eb",
+  developing: "#fed7aa",
+  needs_work: "#fecaca",
 };
+
+const NORM_LEGEND = [
+  ["excellent", "Excellent (top 20%)"],
+  ["good", "Good"],
+  ["building", "Building (middle 20%)"],
+  ["developing", "Developing"],
+  ["needs_work", "Needs work (bottom 20%)"],
+] as const;
 
 const NAME_W = 118;
 const DATE_W = 54;
@@ -177,6 +190,7 @@ export default function TeamPdfDocument({
               <Pill label="Squad" value={String(rows.length)} />
               <Pill label="Tested" value={String(coverage.tested.length)} />
               <Pill label="Flags" value={String(flags.length)} />
+              {report.normsLabel ? <Pill label="Compared with" value={report.normsLabel} /> : null}
             </View>
           </View>
         </View>
@@ -244,7 +258,9 @@ export default function TeamPdfDocument({
               <Text style={[s.td, { width: DATE_W }]} />
             </View>
             <View style={s.legendRow}>
-              {(report.colourMode === "squad"
+              {(report.colourMode === "norms"
+                ? NORM_LEGEND
+                : report.colourMode === "squad"
                 ? ([
                     ["good", "Top third of squad"],
                     ["fair", "Middle third"],
@@ -266,6 +282,15 @@ export default function TeamPdfDocument({
                 <Text style={s.legendText}>White = no band set for that test.</Text>
               ) : null}
             </View>
+            {report.colourMode === "norms" ? (
+              <Text style={s.note}>
+                Colours grade each result against all {report.normsLabel ?? "age group"} results (each athlete&apos;s
+                latest), on a bell curve: about 20% of the group falls in each colour.
+                {report.unnormedMetrics.length
+                  ? ` Not coloured (fewer than 5 results in the group): ${report.unnormedMetrics.join(", ")}.`
+                  : ""}
+              </Text>
+            ) : null}
             {anyStale ? (
               <Text style={s.note}>* Result from before this testing round (latest available shown).</Text>
             ) : null}
@@ -291,7 +316,16 @@ export default function TeamPdfDocument({
                           <Text>
                             {t.rank}. {t.name}
                           </Text>
-                          <Text style={{ fontWeight: 600 }}>{formatMetric(rk.metric, t.value)}</Text>
+                          <Text
+                            style={[
+                              { fontWeight: 600 },
+                              report.colourMode === "norms" && t.tone !== "neutral"
+                                ? { backgroundColor: TONE_BG[t.tone], paddingHorizontal: 3, borderRadius: 2 }
+                                : {},
+                            ]}
+                          >
+                            {formatMetric(rk.metric, t.value)}
+                          </Text>
                         </View>
                       ))
                     )}
