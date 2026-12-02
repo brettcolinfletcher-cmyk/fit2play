@@ -101,6 +101,7 @@ export default function PerformanceSummaryCategories({
 }: Props) {
   const hasAnyData = categories.some((c) => c.metrics.some((m) => m.value != null));
   if (!hasAnyData) return null;
+  const usesNorms = categories.some((c) => c.metrics.some((m) => m.targetCaption));
 
   return (
     <section
@@ -116,7 +117,9 @@ export default function PerformanceSummaryCategories({
             Performance Summary
           </h3>
           <p className="text-[0.65rem] text-slate-500">
-            Targets are starter defaults — tune to your population.
+            {usesNorms
+              ? "Compared with the athlete's group (sport, sex, age group): about 20% of the group in each tier."
+              : "Targets are starter defaults: tune to your population."}
           </p>
         </div>
         {headerRight}

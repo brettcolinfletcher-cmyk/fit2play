@@ -25,7 +25,8 @@ const PAGE = 1000;
 const ATHLETE_CHUNK = 100;
 
 export function ageGroupFromName(name: string): string | null {
-  const m = name.match(/\bU\s?-?(\d{1,2})(?!\d)/i);
+  // "U13", "U15's", "U-16", "Under 13's"
+  const m = name.match(/\b(?:U|under)\s?-?(\d{1,2})(?!\d)/i);
   return m ? `U${Number(m[1])}` : null;
 }
 
@@ -140,9 +141,12 @@ export async function recomputeGroupNorms(supabase: SupabaseClient): Promise<Nor
       const own = sessionsByAthlete.get(athleteId) ?? [];
       if (own.length === 0) continue;
       const ownMetrics = new Map(own.map((s) => [s.id, metricsBySession.get(s.id) ?? []] as const));
+      // Some metrics show on two cards (e.g. COD max accel on Accel and COD): count each once.
+      const seen = new Set<string>();
       for (const cat of computePerformanceSummary(own, ownMetrics)) {
         for (const m of cat.metrics) {
-          if (m.value == null || !Number.isFinite(m.value)) continue;
+          if (m.value == null || !Number.isFinite(m.value) || seen.has(m.id)) continue;
+          seen.add(m.id);
           const list = values.get(m.id) ?? [];
           list.push(m.value);
           values.set(m.id, list);
