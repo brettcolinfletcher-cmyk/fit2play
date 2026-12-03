@@ -2,6 +2,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { insertSyncLog } from "./syncLog";
 import { syncExternalTeams, type ExternalMembership } from "./externalTeams";
 
+// YYYY-MM-DD in Perth time (en-CA formats as ISO date).
+const PERTH_DATE = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Australia/Perth",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 function splitAthleteName(name: string): { first_name: string; last_name: string } {
   const n = name.trim();
   const comma = n.indexOf(",");
@@ -452,7 +460,9 @@ export async function runHawkinsSync(
             ? tsRaw
             : tsRaw * 1000
           : Date.now();
-      const sessionDate = new Date(tsMs).toISOString();
+      // Perth calendar date. A plain ISO string is UTC, so tests before 8am Perth
+      // were dated the previous day (and one testing morning split across two dates).
+      const sessionDate = PERTH_DATE.format(new Date(tsMs));
 
       const typeName =
         test.testType && typeof test.testType === "object" && "name" in test.testType
