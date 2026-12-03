@@ -424,6 +424,20 @@ export async function runHawkinsSync(
       const hawkinsTestId =
         test.id != null ? String(test.id) : JSON.stringify(test).slice(0, 64);
       if (excludedIds.has(hawkinsTestId)) continue;
+      // Tests disabled in Hawkins (a tester rejected the trial) come back with
+      // active=false. Drop them, including any copy saved before it was disabled.
+      if (test.active === false) {
+        const { data: stale } = await supabase
+          .from("sessions")
+          .select("id")
+          .eq("sync_dedupe_key", `hawkins:${hawkinsTestId}`)
+          .maybeSingle();
+        if (stale?.id) {
+          await supabase.from("metrics").delete().eq("session_id", stale.id);
+          await supabase.from("sessions").delete().eq("id", stale.id);
+        }
+        continue;
+      }
       const extAthleteId = hawkinsAthleteId(test);
       if (!extAthleteId) {
         errors.push(`test ${hawkinsTestId}: missing athlete id`);
