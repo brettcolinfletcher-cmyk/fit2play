@@ -137,7 +137,7 @@ describe("buildTeamReport", () => {
   it("flags low LSI and drops over 10% in this round only", () => {
     const f = rep.flags.map((x) => `${x.name}:${x.kind}:${x.test}`);
     expect(f).toContain("Amy:lsi:Knee extension");
-    expect(f).toContain("Amy:drop:Change of direction");
+    expect(f).toContain("Amy:drop:COD 0-5 m");
     // 30 -> 28 cm is 6.7% worse: no flag. Bea's LSI is from an old test.
     expect(f).not.toContain("Amy:drop:Jump height");
     expect(f.some((x) => x.startsWith("Bea:"))).toBe(false);
