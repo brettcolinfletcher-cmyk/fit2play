@@ -180,7 +180,8 @@ function tsToEpochSeconds(ts: unknown): number {
 function extractMetricsFromTrainingData(
   sessionId: string,
   trainingData: unknown[],
-  startedAtSec: number
+  startedAtSec: number,
+  massKg: number | null
 ): MetricRow[] {
   const rows: MetricRow[] = [];
 
@@ -215,7 +216,7 @@ function extractMetricsFromTrainingData(
         const firstMotion = motions[0] as Record<string, unknown> | undefined;
         const ro2Side = side ?? normalizeSide(firstMotion?.side) ?? normalizeSide(sd.side);
         for (const m of runOfTwoMetrics(motions, startedAtSec, [mgObj.comment, sd.exerciseName], (m) =>
-          decodeSampleDataBinary(m.sampleData)
+          decodeSampleDataBinary(m.sampleData), massKg
         )) {
           rows.push({ session_id: sessionId, rep_index: repIndex, side: ro2Side, ...m });
         }
@@ -933,10 +934,18 @@ export async function runMotion1080Sync(
           // Run of 2 needs the position samples for its 0-5 m, 0-10 m and turn
           // times. If they can't be fetched the other metrics are still saved.
           let metricSource: unknown[] = trainingData;
+          let massKg: number | null = null;
           if (reps.ro2.size > 0) {
             try {
               const sampled = await fetchTrainingDataWithSamples(wid, headers, errors);
               if (runOfTwoRepIndexes(sampled).total === reps.total) metricSource = sampled;
+              const { data: ath } = await supabase
+                .from("athletes")
+                .select("weight_kg")
+                .eq("id", internalAthleteId)
+                .maybeSingle();
+              const kg = Number((ath as { weight_kg?: unknown } | null)?.weight_kg);
+              massKg = Number.isFinite(kg) && kg > 0 ? kg : null;
             } catch (e) {
               errors.push(`session ${wid} run of 2 samples: ${e instanceof Error ? e.message : String(e)}`);
             }
@@ -984,7 +993,7 @@ export async function runMotion1080Sync(
               .in("rep_index", [...reps.ro2]);
           }
 
-          const metricRows = extractMetricsFromTrainingData(sessionId, metricSource, tsToEpochSeconds(s.timestamp));
+          const metricRows = extractMetricsFromTrainingData(sessionId, metricSource, tsToEpochSeconds(s.timestamp), massKg);
           if (reps.ro2.size > 0) {
             // Shows in Vercel logs how 1080 laid the shuttle out (no athlete details).
             console.log(
@@ -998,6 +1007,7 @@ export async function runMotion1080Sync(
                     motions: (Array.isArray(g?.motions) ? (g.motions as Record<string, unknown>[]) : []).map((m) => [
                       m?.totalDistance,
                       m?.totalTime,
+                      m?.isEccentric,
                     ]),
                   }));
                 })

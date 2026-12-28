@@ -6,6 +6,7 @@ import {
   bestRunOfTwo,
   isRunOfTwoExercise,
   kitFromText,
+  phaseOutputs,
   RO2_METRICS,
   runOfTwoDays,
   runOfTwoMetrics,
@@ -110,6 +111,38 @@ describe("run of 2: split and turn times", () => {
     expect(sideGap(speed, 24, 25)).toEqual({ better: "right", pct: expect.closeTo(4) });
     expect(sideGap(time, 8, 8)).toEqual({ better: null, pct: 0 });
     expect(sideGap(time, 8, null)).toBeNull();
+  });
+});
+
+describe("run of 2: force and power by phase", () => {
+  /** Speeds up at `a`, brakes at `b` (m/s2), 200 samples a second, constant cable pull. */
+  const rep = (a: number, b: number, top: number, cable: number, dir: 1 | -1 = 1) => {
+    const t1 = top / a, t2 = top / b, out = [];
+    for (let i = 0; i <= Math.round((t1 + t2) * 200); i++) {
+      const t = i / 200;
+      const d = t <= t1 ? (a * t * t) / 2 : (top * t1) / 2 + top * (t - t1) - (b * (t - t1) ** 2) / 2;
+      out.push({ t, position: -100 + dir * d, force: cable });
+    }
+    return out;
+  };
+  const near = (got: number, want: number, pct = 8) => expect(Math.abs(got / want - 1) * 100).toBeLessThan(pct);
+
+  it("recovers a known acceleration and braking rate", () => {
+    const p = phaseOutputs(rep(3, 5, 6, 0), 70, false)!;
+    near(p.accel.force, 3);
+    near(p.brake.force, 5);
+  });
+  it("corrects for the cable, which works opposite ways out and back", () => {
+    const out = phaseOutputs(rep(3, 5, 6, 35), 70, false)!; // 0.5 N/kg
+    const back = phaseOutputs(rep(3, 5, 6, 35, -1), 70, true)!;
+    expect(out.accel.force - back.accel.force).toBeCloseTo(1);
+    expect(back.brake.force - out.brake.force).toBeCloseTo(1);
+  });
+  it("needs samples and a body weight", () => {
+    expect(phaseOutputs([], 70, false)).toBeNull();
+    expect(phaseOutputs(rep(3, 5, 6, 0), 0, false)).toBeNull();
+    const m = asMap(runOfTwoMetrics([leg(17, 3), leg(17, 3)], 1, [], () => rep(3, 5, 6, 0), null));
+    expect(m.ro2_brake_force).toBeUndefined();
   });
 });
 

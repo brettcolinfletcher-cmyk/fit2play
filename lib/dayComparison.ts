@@ -151,6 +151,12 @@ const SPECS: Record<CompareFamily, MetricSpec[]> = {
     spec("start_accel", "Max acceleration, start", "ro2_start_accel", "max", "m/s²", 2),
     spec("turn_decel", "Max deceleration, into the turn", "ro2_turn_decel", "max", "m/s²", 2),
     spec("turn_accel", "Max acceleration, out of the turn", "ro2_turn_accel", "max", "m/s²", 2),
+    spec("start_force", "Avg force, start", "ro2_start_force", "max", "N/kg", 1),
+    spec("brake_force", "Avg braking force, into the turn", "ro2_brake_force", "max", "N/kg", 1),
+    spec("out_force", "Avg force, out of the turn", "ro2_out_force", "max", "N/kg", 1),
+    spec("start_power", "Avg power, start", "ro2_start_power", "max", "W/kg", 1),
+    spec("brake_power", "Avg braking power, into the turn", "ro2_brake_power", "max", "W/kg", 1),
+    spec("out_power", "Avg power, out of the turn", "ro2_out_power", "max", "W/kg", 1),
   ],
   speed_other: [
     spec("top_speed", "Top speed", [{ key: "top_speed", tx: msToKmh }], "max", "km/h", 1),

@@ -186,6 +186,12 @@ const METRIC_LABELS: Record<string, string> = {
   ro2_start_accel: "Max Acceleration, Start",
   ro2_turn_decel: "Max Deceleration, Into Turn",
   ro2_turn_accel: "Max Acceleration, Out Of Turn",
+  ro2_start_force: "Avg Force Per Kg, Start",
+  ro2_brake_force: "Avg Braking Force Per Kg, Into Turn",
+  ro2_out_force: "Avg Force Per Kg, Out Of Turn",
+  ro2_start_power: "Avg Power Per Kg, Start",
+  ro2_brake_power: "Avg Braking Power Per Kg, Into Turn",
+  ro2_out_power: "Avg Power Per Kg, Out Of Turn",
   ro2_distance: "Total Distance",
 };
 
@@ -204,6 +210,7 @@ function labelForMetricKey(key: string): string {
 function formatMetricValue(value: number | null, key: string): string {
   if (value === null || value === undefined) return "—";
   const k = key.toLowerCase();
+  if (isRunOfTwoKey(k)) return value.toFixed(2); // per kg, so whole numbers would hide it
   if (k.includes("force") || k.includes("power") || k.includes("impulse")) {
     return Math.round(value).toString();
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import SectionComment from "@/components/athletes/SectionComment";
 import { formatChartAxisDate, type ReportMetricRow, type ReportSessionRow } from "@/lib/reportCore";
 import {
@@ -148,7 +148,19 @@ export default function RunOfTwoSection({
               const pads = bestRunOfTwo(day, m, "pads");
               const diff = none != null && pads != null ? pads - none : null;
               return (
-                <tr key={m.key} className="border-t border-slate-800">
+                <Fragment key={m.key}>
+                {m.group ? (
+                  <tr>
+                    <th
+                      scope="colgroup"
+                      colSpan={8}
+                      className="pb-1 pt-4 text-left text-[0.65rem] font-semibold uppercase tracking-wide text-slate-500"
+                    >
+                      {m.group}
+                    </th>
+                  </tr>
+                ) : null}
+                <tr className="border-t border-slate-800">
                   <th scope="row" className="py-2 pr-3 text-left text-xs font-normal text-slate-400">
                     {m.label} ({m.unit})
                   </th>
@@ -174,10 +186,16 @@ export default function RunOfTwoSection({
                     {diff == null ? "—" : `${diff > 0 ? "+" : ""}${diff.toFixed(m.digits)}`}
                   </td>
                 </tr>
+                </Fragment>
               );
             })}
           </tbody>
         </table>
+        <p className="mt-4 text-xs text-slate-500">
+          Left and right compare the two turning directions, not one leg in isolation: both legs work in every run.
+          Force and power are worked out from speed and body weight. With one run per side, treat a force or power gap
+          under about 20% as normal variation.
+        </p>
       </div>
 
       <details className="mt-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4" open={unset > 0}>
