@@ -214,7 +214,9 @@ function extractMetricsFromTrainingData(
       if (isRunOfTwoExercise(sd.exerciseName)) {
         const firstMotion = motions[0] as Record<string, unknown> | undefined;
         const ro2Side = side ?? normalizeSide(firstMotion?.side) ?? normalizeSide(sd.side);
-        for (const m of runOfTwoMetrics(motions, startedAtSec, [mgObj.comment, sd.exerciseName])) {
+        for (const m of runOfTwoMetrics(motions, startedAtSec, [mgObj.comment, sd.exerciseName], (m) =>
+          decodeSampleDataBinary(m.sampleData)
+        )) {
           rows.push({ session_id: sessionId, rep_index: repIndex, side: ro2Side, ...m });
         }
         continue;
@@ -928,6 +930,18 @@ export async function runMotion1080Sync(
 
           reps = runOfTwoRepIndexes(trainingData);
 
+          // Run of 2 needs the position samples for its 0-5 m, 0-10 m and turn
+          // times. If they can't be fetched the other metrics are still saved.
+          let metricSource: unknown[] = trainingData;
+          if (reps.ro2.size > 0) {
+            try {
+              const sampled = await fetchTrainingDataWithSamples(wid, headers, errors);
+              if (runOfTwoRepIndexes(sampled).total === reps.total) metricSource = sampled;
+            } catch (e) {
+              errors.push(`session ${wid} run of 2 samples: ${e instanceof Error ? e.message : String(e)}`);
+            }
+          }
+
           // Derive exercise name from first set. A shuttle set only names the
           // session when there is nothing else in it: test_sub_type decides how
           // the session's other reps are read (sprint or COD).
@@ -970,7 +984,7 @@ export async function runMotion1080Sync(
               .in("rep_index", [...reps.ro2]);
           }
 
-          const metricRows = extractMetricsFromTrainingData(sessionId, trainingData, tsToEpochSeconds(s.timestamp));
+          const metricRows = extractMetricsFromTrainingData(sessionId, metricSource, tsToEpochSeconds(s.timestamp));
           if (reps.ro2.size > 0) {
             // Shows in Vercel logs how 1080 laid the shuttle out (no athlete details).
             console.log(

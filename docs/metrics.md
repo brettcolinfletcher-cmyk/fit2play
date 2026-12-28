@@ -44,6 +44,10 @@ Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shutt
 | --- | --- | --- |
 | `ro2_time` | First run + second run (only when both were recorded) | s |
 | `ro2_run1_time`, `ro2_run2_time` | Each run | s |
+| `ro2_0_5m_time`, `ro2_0_10m_time` | First run, from the standing start | s |
+| `ro2_turn_in_time`, `ro2_turn_out_time` | Last 5 m into the turn, first 5 m out | s |
+| `ro2_turn_time` | The two added (like a 5-0-5) | s |
+| `ro2_start_accel` | Max acceleration on the first run | m/s2 |
 | `ro2_top_speed` | Fastest across both runs | m/s |
 | `ro2_turn_decel` | Max deceleration on the first run (into the turn) | m/s2 |
 | `ro2_turn_accel` | Max acceleration on the second run (out of the turn) | m/s2 |

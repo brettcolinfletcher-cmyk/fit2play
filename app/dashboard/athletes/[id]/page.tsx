@@ -177,9 +177,15 @@ const METRIC_LABELS: Record<string, string> = {
   ro2_time: "Run of 2 Total Time",
   ro2_run1_time: "First Run Time",
   ro2_run2_time: "Second Run Time",
-  ro2_top_speed: "Top Speed",
-  ro2_turn_decel: "Braking Into Turn",
-  ro2_turn_accel: "Acceleration Out Of Turn",
+  ro2_0_5m_time: "0–5 m Time",
+  ro2_0_10m_time: "0–10 m Time",
+  ro2_turn_time: "Turn Time (5 m in + 5 m out)",
+  ro2_turn_in_time: "Last 5 m Into Turn Time",
+  ro2_turn_out_time: "First 5 m Out Of Turn Time",
+  ro2_top_speed: "Max Velocity",
+  ro2_start_accel: "Max Acceleration, Start",
+  ro2_turn_decel: "Max Deceleration, Into Turn",
+  ro2_turn_accel: "Max Acceleration, Out Of Turn",
   ro2_distance: "Total Distance",
 };
 

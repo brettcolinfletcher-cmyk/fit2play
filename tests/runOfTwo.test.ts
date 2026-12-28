@@ -9,6 +9,8 @@ import {
   RO2_METRICS,
   runOfTwoDays,
   runOfTwoMetrics,
+  sideGap,
+  timeToDistance,
   type RepConditions,
 } from "@/lib/runOfTwo";
 
@@ -68,6 +70,46 @@ describe("run of 2: reading a 1080 rep", () => {
     expect(isRunOfTwoExercise("Run of 20")).toBe(false);
     expect(isRunOfTwoExercise("5-0-5 Assisted start")).toBe(false);
     expect(isRunOfTwoExercise("Running (LR)")).toBe(false);
+  });
+});
+
+describe("run of 2: split and turn times", () => {
+  /** Constant speed over `dist` metres; dir -1 = running back towards the machine. */
+  const steady = (dist: number, speed: number, dir: 1 | -1) =>
+    Array.from({ length: Math.round((dist / speed) * 100) + 1 }, (_, i) => ({
+      t: i / 100, position: -100 + dir * speed * (i / 100),
+    }));
+  const read = (m: Record<string, unknown>) => m.s as { t: number; position: number }[];
+
+  it("measures from where the length started, in either direction", () => {
+    expect(timeToDistance(steady(17.5, 5, 1), 5)).toBeCloseTo(1);
+    expect(timeToDistance(steady(17.5, 5, -1), 10)).toBeCloseTo(2);
+    expect(timeToDistance(steady(8, 5, 1), 10)).toBeNull();
+    expect(timeToDistance([], 5)).toBeNull();
+  });
+  it("turn time is 5 m in plus 5 m out, however far the player ran", () => {
+    for (const dist of [17.5, 16.5]) {
+      const m = asMap(runOfTwoMetrics(
+        [{ ...leg(dist, dist / 5), s: steady(dist, 5, 1) }, { ...leg(dist, dist / 4), s: steady(dist, 4, -1) }], 1, [], read
+      ));
+      expect(m.ro2_0_5m_time).toBeCloseTo(1);
+      expect(m.ro2_0_10m_time).toBeCloseTo(2);
+      expect(m.ro2_turn_time).toBeCloseTo(1 + 1.25);
+    }
+  });
+  it("still gives the other metrics when there are no samples", () => {
+    const m = asMap(runOfTwoMetrics([leg(17.7, 3), leg(17.7, 3)], 1, [], () => []));
+    expect(m.ro2_time).toBe(6);
+    expect(m.ro2_0_5m_time).toBeUndefined();
+    expect(m.ro2_turn_time).toBeUndefined();
+  });
+  it("left / right gap names the better side", () => {
+    const time = RO2_METRICS.find((m) => m.key === "ro2_time")!;
+    const speed = RO2_METRICS.find((m) => m.key === "ro2_top_speed")!;
+    expect(sideGap(time, 8, 8.2)).toEqual({ better: "left", pct: expect.closeTo(2.5) });
+    expect(sideGap(speed, 24, 25)).toEqual({ better: "right", pct: expect.closeTo(4) });
+    expect(sideGap(time, 8, 8)).toEqual({ better: null, pct: 0 });
+    expect(sideGap(time, 8, null)).toBeNull();
   });
 });
 

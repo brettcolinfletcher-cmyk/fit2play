@@ -44,6 +44,33 @@ export function isRunOfTwoKey(key: string): boolean {
 
 export type RunOfTwoMetric = { key: string; value: number; unit: string | null };
 
+/** One 1080 sample: seconds since the length started, position in metres. */
+export type RunOfTwoSample = { t: number; position: number };
+
+/**
+ * Time at which a length first covered `metres`, interpolated between samples.
+ * Null when it never got that far. Position is machine-relative, so distance is
+ * measured from the first sample.
+ */
+export function timeToDistance(samples: RunOfTwoSample[], metres: number): number | null {
+  const x0 = samples[0]?.position;
+  if (x0 == null) return null;
+  let prevD = 0;
+  let prevT = samples[0]!.t;
+  for (const s of samples) {
+    const d = Math.abs(s.position - x0);
+    if (d >= metres) {
+      return d === prevD ? s.t : prevT + ((s.t - prevT) * (metres - prevD)) / (d - prevD);
+    }
+    prevD = d;
+    prevT = s.t;
+  }
+  return null;
+}
+
+/** Metres either side of the turn that count as turn time (same idea as a 5-0-5). */
+const TURN_METRES = 5;
+
 function posNum(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
 }
@@ -55,12 +82,15 @@ function posNum(v: unknown): number | null {
  *
  * With only one length recorded there is no total time: one run is not a run of 2.
  * Three or more lengths is some other shuttle, so nothing but the marker is stored.
+ * `readSamples` decodes a length's position samples; without it (or without samples)
+ * the 0-5 m, 0-10 m and turn times are left out.
  * `labels` = run comment, then exercise name: the first that mentions pads sets the kit.
  */
 export function runOfTwoMetrics(
   motions: unknown[],
   startedAtSec: number,
-  labels: unknown[] = []
+  labels: unknown[] = [],
+  readSamples?: (motion: Record<string, unknown>) => RunOfTwoSample[]
 ): RunOfTwoMetric[] {
   const all = motions
     .filter((m): m is Record<string, unknown> => !!m && typeof m === "object")
@@ -87,8 +117,26 @@ export function runOfTwoMetrics(
   const speeds = legs.map((x) => posNum(x.m.topSpeed)).filter((v): v is number => v != null);
   push("ro2_top_speed", speeds.length ? Math.max(...speeds) : null, "m/s");
   // Braking into the turn is on the first run, accelerating out of it on the second.
+  push("ro2_start_accel", stat(a, "accelerationMax"), "m/s2");
   push("ro2_turn_decel", stat(a, "decelerationMax"), "m/s2");
   push("ro2_turn_accel", stat(b, "accelerationMax"), "m/s2");
+  // Split times: first run from the standing start, turn time = last 5 m into the
+  // turn + first 5 m out. The turn is wherever the player actually turned, so it
+  // isn't affected by reaching in with the bat.
+  if (readSamples && a) {
+    const run1 = readSamples(a);
+    const run2 = b ? readSamples(b) : [];
+    push("ro2_0_5m_time", timeToDistance(run1, 5), "s");
+    push("ro2_0_10m_time", timeToDistance(run1, 10), "s");
+    const last = run1[run1.length - 1];
+    const reach = last ? Math.abs(last.position - run1[0]!.position) : 0;
+    const entry = reach > TURN_METRES ? timeToDistance(run1, reach - TURN_METRES) : null;
+    const turnIn = last && entry != null ? last.t - entry : null;
+    const turnOut = timeToDistance(run2, TURN_METRES);
+    push("ro2_turn_in_time", turnIn, "s");
+    push("ro2_turn_out_time", turnOut, "s");
+    if (turnIn != null && turnOut != null) push("ro2_turn_time", turnIn + turnOut, "s");
+  }
   push("ro2_distance", legs.reduce((n, x) => n + x.dist, 0), "m");
   return out;
 }
@@ -210,9 +258,13 @@ export const RO2_METRICS: RunOfTwoMetricDef[] = [
   { key: "ro2_time", label: "Total time", unit: "s", digits: 2, better: "low" },
   { key: "ro2_run1_time", label: "First run", unit: "s", digits: 2, better: "low" },
   { key: "ro2_run2_time", label: "Second run", unit: "s", digits: 2, better: "low" },
-  { key: "ro2_top_speed", label: "Top speed", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
-  { key: "ro2_turn_decel", label: "Braking into the turn", unit: "m/s²", digits: 2, better: "high" },
-  { key: "ro2_turn_accel", label: "Acceleration out of the turn", unit: "m/s²", digits: 2, better: "high" },
+  { key: "ro2_0_5m_time", label: "0–5 m", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_0_10m_time", label: "0–10 m", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_turn_time", label: "Turn time, 5 m in + 5 m out", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_top_speed", label: "Max velocity", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
+  { key: "ro2_start_accel", label: "Max acceleration, start", unit: "m/s²", digits: 2, better: "high" },
+  { key: "ro2_turn_decel", label: "Max deceleration, into the turn", unit: "m/s²", digits: 2, better: "high" },
+  { key: "ro2_turn_accel", label: "Max acceleration, out of the turn", unit: "m/s²", digits: 2, better: "high" },
 ];
 
 /** Best value on the day for a kit (and side, when given), in display units. */
@@ -228,4 +280,15 @@ export function bestRunOfTwo(
     .filter((v): v is number => v != null && v > 0);
   if (vals.length === 0) return null;
   return (metric.better === "low" ? Math.min(...vals) : Math.max(...vals)) * (metric.scale ?? 1);
+}
+
+export type SideGap = { better: "left" | "right" | null; pct: number };
+
+/** Left vs right for one metric: which side did better, and by what share of the better side. */
+export function sideGap(metric: RunOfTwoMetricDef, left: number | null, right: number | null): SideGap | null {
+  if (left == null || right == null || left <= 0 || right <= 0) return null;
+  const best = metric.better === "low" ? Math.min(left, right) : Math.max(left, right);
+  const pct = (Math.abs(left - right) / best) * 100;
+  if (Number(pct.toFixed(1)) === 0) return { better: null, pct: 0 };
+  return { better: best === left ? "left" : "right", pct };
 }

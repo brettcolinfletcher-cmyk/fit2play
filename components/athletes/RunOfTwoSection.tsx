@@ -9,6 +9,7 @@ import {
   RO2_METRICS,
   RO2_TITLE,
   runOfTwoDays,
+  sideGap,
   type Kit,
   type RepCondition,
   type RunOfTwoRep,
@@ -68,8 +69,8 @@ export default function RunOfTwoSection({
         <div>
           <h2 className="text-sm font-semibold uppercase tracking-wide text-lime-300">{RO2_TITLE}</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Best rep of the day. Total time is first run plus second run. Left and right are the starting foot and
-            turning side.
+            Best rep of the day. Left and right are the starting foot and turning side. L/R gap shows the better side
+            and by how much. Turn time is measured either side of where the player turned, so bat reach doesn&apos;t change it.
           </p>
         </div>
         {days.length > 1 ? (
@@ -108,14 +109,14 @@ export default function RunOfTwoSection({
       ) : null}
 
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40 p-4">
-        <table className="w-full min-w-[34rem] text-sm">
+        <table className="w-full min-w-[44rem] text-sm">
           <thead>
             <tr className="text-xs text-slate-400">
               <th scope="col" rowSpan={2} className="pb-2 text-left font-medium">
                 Metric
               </th>
               {KITS.map((k) => (
-                <th key={k} scope="colgroup" colSpan={2} className="pb-1 text-center font-medium">
+                <th key={k} scope="colgroup" colSpan={3} className="pb-1 text-center font-medium">
                   {KIT_LABEL[k]}
                 </th>
               ))}
@@ -124,8 +125,8 @@ export default function RunOfTwoSection({
               </th>
             </tr>
             <tr className="text-[11px] text-slate-500">
-              {KITS.flatMap((k) =>
-                SIDES.map((s) => (
+              {KITS.flatMap((k) => [
+                ...SIDES.map((s) => (
                   <th key={`${k}-${s}`} scope="col" className="pb-2 text-center font-medium">
                     <span
                       aria-hidden="true"
@@ -134,8 +135,11 @@ export default function RunOfTwoSection({
                     />
                     {s === "left" ? "Left" : "Right"}
                   </th>
-                ))
-              )}
+                )),
+                <th key={`${k}-gap`} scope="col" className="pb-2 text-center font-medium">
+                  L/R gap
+                </th>,
+              ])}
             </tr>
           </thead>
           <tbody>
@@ -148,13 +152,24 @@ export default function RunOfTwoSection({
                   <th scope="row" className="py-2 pr-3 text-left text-xs font-normal text-slate-400">
                     {m.label} ({m.unit})
                   </th>
-                  {KITS.flatMap((k) =>
-                    SIDES.map((s) => (
-                      <td key={`${k}-${s}`} className="py-2 text-center font-mono text-slate-100">
-                        {fmt(bestRunOfTwo(day, m, k, s), m.digits)}
-                      </td>
-                    ))
-                  )}
+                  {KITS.flatMap((k) => {
+                    const [left, right] = SIDES.map((s) => bestRunOfTwo(day, m, k, s));
+                    const gap = sideGap(m, left ?? null, right ?? null);
+                    return [
+                      ...[left, right].map((v, i) => (
+                        <td key={`${k}-${SIDES[i]}`} className="py-2 text-center font-mono text-slate-100">
+                          {fmt(v ?? null, m.digits)}
+                        </td>
+                      )),
+                      <td key={`${k}-gap`} className="py-2 text-center font-mono text-xs text-slate-400">
+                        {gap == null
+                          ? "—"
+                          : gap.better == null
+                            ? "Even"
+                            : `${gap.better === "left" ? "L" : "R"} ${gap.pct.toFixed(1)}%`}
+                      </td>,
+                    ];
+                  })}
                   <td className="py-2 text-right font-mono text-slate-300">
                     {diff == null ? "—" : `${diff > 0 ? "+" : ""}${diff.toFixed(m.digits)}`}
                   </td>
