@@ -98,7 +98,7 @@ export default function RunOfTwoSection({
       {unset > 0 ? (
         <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-400">
           {day.reps.length === 1 ? "1 run" : `${day.reps.length} runs`} on this day, so with and without pads can&apos;t
-          be worked out from the order (it needs four). Set the kit for each run below.
+          be worked out from the order (it needs four). Set the kit for the runs marked &quot;Not set&quot; below.
         </p>
       ) : null}
       {incomplete ? (

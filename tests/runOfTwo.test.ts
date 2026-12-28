@@ -5,6 +5,7 @@ import { isLinearSprintSession, rowsOfRepKind, type ReportMetricRow, type Report
 import {
   bestRunOfTwo,
   isRunOfTwoExercise,
+  kitFromText,
   RO2_METRICS,
   runOfTwoDays,
   runOfTwoMetrics,
@@ -62,8 +63,37 @@ describe("run of 2: reading a 1080 rep", () => {
   });
   it("only matches the shuttle exercise", () => {
     expect(isRunOfTwoExercise("Shuttle Run")).toBe(true);
+    expect(isRunOfTwoExercise("Run of 2 - no pads")).toBe(true);
+    expect(isRunOfTwoExercise("Shuttle 3 x 20 m")).toBe(false);
+    expect(isRunOfTwoExercise("Run of 20")).toBe(false);
     expect(isRunOfTwoExercise("5-0-5 Assisted start")).toBe(false);
     expect(isRunOfTwoExercise("Running (LR)")).toBe(false);
+  });
+});
+
+describe("run of 2: labels typed on the 1080", () => {
+  it.each([
+    ["Run of 2 - no pads", "no_pads"], ["without bat and pads", "no_pads"], ["No bat/pads", "no_pads"],
+    ["Run of 2 - pads", "pads"], ["with pads", "pads"], ["PADS + bat", "pads"],
+    ["Run of 2", null], ["slipped", null], ["", null], [null, null],
+  ])("%s -> %s", (text, kit) => expect(kitFromText(text)).toBe(kit));
+
+  it("label beats the order, and the comment beats the exercise name", () => {
+    const s = session("a", 100, [["left", 3, 3]]).s;
+    const rows = [["pads", "Run of 2 - no pads"], [null, "Run of 2 - no pads"], [null, "Run of 2 - pads"]].flatMap(
+      (labels, i) => runOfTwoMetrics([leg(17.7, 3), leg(17.7, 3)], 1, labels).map((m) => ({
+        session_id: "a", key: m.key, value: m.value, rep_index: i + 1, side: "left",
+      }))
+    );
+    const day = runOfTwoDays([s], new Map([["a", rows]]))[0]!;
+    expect(day.reps.map((r) => r.kit)).toEqual(["pads", "no_pads", "pads"]);
+  });
+  it("a shuttle with more than one turn is not a run of 2", () => {
+    const s = session("a", 100, [["left", 3, 3]]).s;
+    const rows = runOfTwoMetrics([leg(20, 3), leg(20, 3), leg(20, 3)], 1).map((m) => ({
+      session_id: "a", key: m.key, value: m.value, rep_index: 1, side: "left",
+    }));
+    expect(runOfTwoDays([s], new Map([["a", rows]]))).toEqual([]);
   });
 });
 

@@ -16,8 +16,24 @@ export const RO2_TITLE = "Run of 2 (cricket)";
 /** Session start (epoch seconds) on every run-of-2 rep. Orders reps within a day. */
 export const RO2_STARTED_AT = "ro2_started_at";
 
+/** Kit read from 1080 (exercise name or run comment): 1 = without pads, 2 = with pads. */
+export const RO2_KIT = "ro2_kit";
+
+/**
+ * A custom exercise named "Run of 2 ...", or 1080's stock "Shuttle Run" (what the
+ * test was first recorded under). A custom shuttle with any other name is a
+ * different test and is left alone.
+ */
 export function isRunOfTwoExercise(name: unknown): boolean {
-  return typeof name === "string" && /shuttle|run of (2|two)/i.test(name);
+  return typeof name === "string" && /run of (2|two)\b|^\s*shuttle run\s*$/i.test(name);
+}
+
+/** "Run of 2 pads", "no pads", "without bat and pads" ... null when it doesn't say. */
+export function kitFromText(text: unknown): Kit | null {
+  if (typeof text !== "string") return null;
+  if (/\b(no|without|w\/o)\b[^,.;]*\b(pads?|kit|bat)\b|\bunpadded\b/i.test(text)) return "no_pads";
+  if (/\b(pads?|padded|kit)\b/i.test(text)) return "pads";
+  return null;
 }
 
 export function isRunOfTwoKey(key: string): boolean {
@@ -38,16 +54,24 @@ function posNum(v: unknown): number | null {
  * the longest) is the machine's own cable movement and is dropped.
  *
  * With only one length recorded there is no total time: one run is not a run of 2.
+ * Three or more lengths is some other shuttle, so nothing but the marker is stored.
+ * `labels` = run comment, then exercise name: the first that mentions pads sets the kit.
  */
-export function runOfTwoMetrics(motions: unknown[], startedAtSec: number): RunOfTwoMetric[] {
+export function runOfTwoMetrics(
+  motions: unknown[],
+  startedAtSec: number,
+  labels: unknown[] = []
+): RunOfTwoMetric[] {
   const all = motions
     .filter((m): m is Record<string, unknown> => !!m && typeof m === "object")
     .map((m) => ({ m, dist: posNum(m.totalDistance) ?? 0 }));
   const longest = Math.max(0, ...all.map((x) => x.dist));
-  const legs = all.filter((x) => longest > 0 && x.dist >= longest * 0.5).slice(0, 2);
+  const legs = all.filter((x) => longest > 0 && x.dist >= longest * 0.5);
 
   const out: RunOfTwoMetric[] = [{ key: RO2_STARTED_AT, value: startedAtSec, unit: null }];
-  if (legs.length === 0) return out;
+  if (legs.length === 0 || legs.length > 2) return out;
+  const kit = labels.map(kitFromText).find((k) => k != null);
+  if (kit) out.push({ key: RO2_KIT, value: kit === "pads" ? 2 : 1, unit: null });
   const push = (key: string, value: number | null, unit: string) => {
     if (value != null) out.push({ key, value, unit });
   };
@@ -110,10 +134,11 @@ type MetricLike = {
 /**
  * Every run-of-2 day, newest first, reps in the order they were done.
  *
- * Kit rule: with exactly four reps on the day, the first two are without pads
+ * Kit: a staff choice wins, then what was typed on the 1080 (RO2_KIT). Otherwise,
+ * with exactly four reps on the day, the first two are without pads
  * and the last two with. Any other count is ambiguous (a missed or repeated
- * run), so kit is left unset rather than guessed. A staff choice always wins,
- * and reps marked "exclude" don't count towards the four.
+ * run), so kit is left unset rather than guessed. Reps marked "exclude" don't
+ * count towards the four.
  */
 export function runOfTwoDays(
   sessions: SessionLike[],
@@ -146,9 +171,11 @@ export function runOfTwoDays(
         reps.set(k, rep);
       }
       if (r.key === RO2_STARTED_AT) rep.startedAt = v;
+      else if (r.key === RO2_KIT) rep.kit ??= v === 2 ? "pads" : "no_pads";
       else rep.values[r.key] = v;
     }
-    if (reps.size) byDate.set(date, [...(byDate.get(date) ?? []), ...reps.values()]);
+    const usable = [...reps.values()].filter((r) => Object.keys(r.values).length > 0);
+    if (usable.length) byDate.set(date, [...(byDate.get(date) ?? []), ...usable]);
   }
 
   const days: RunOfTwoDay[] = [];

@@ -36,7 +36,7 @@ Query `metrics` and use keys as stored. **Do not** add read-side alias maps; pro
 - Force plate / Hawkins keys — see upload normalizers and `lib/uploadForceplateNormalize.ts`
 - Hop tests — `hop_tests` table, not `metrics.key`
 
-## Run of 2 (cricket) — 1080 "Shuttle Run"
+## Run of 2 (cricket) — 1080 shuttle
 
 Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shuttle reps never get the general 1080 keys, so they stay out of sprint, COD, ranking, squad and target numbers.
 
@@ -48,6 +48,7 @@ Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shutt
 | `ro2_turn_decel` | Max deceleration on the first run (into the turn) | m/s2 |
 | `ro2_turn_accel` | Max acceleration on the second run (out of the turn) | m/s2 |
 | `ro2_distance` | Both runs added | m |
+| `ro2_kit` | Kit typed on the 1080 (run comment, else exercise name): 1 = without pads, 2 = with pads. Absent when neither says | |
 | `ro2_started_at` | Session start, epoch seconds. Used to order reps, not a result | |
 
-`side` = starting foot and turning side. Kit: with four reps on the day, the first two are without pads and the last two with. `sessions.rep_conditions` holds staff corrections per rep.
+`side` = starting foot and turning side. Counts as run of 2: any 1080 exercise named "Run of 2 ...", or the stock "Shuttle Run", with two lengths. Kit: staff choice, then `ro2_kit`, then order: with four reps on the day, the first two are without pads and the last two with. `sessions.rep_conditions` holds staff corrections per rep.

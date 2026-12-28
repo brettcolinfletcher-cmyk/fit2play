@@ -67,7 +67,7 @@ import {
 } from "@/lib/athleteReportData";
 import { groupSessionsByDate } from "@/lib/sessionDateGroups";
 import { codTestLabel, rowsOfRepKind, sessionDisplayName } from "@/lib/reportCore";
-import { isRunOfTwoKey, RO2_STARTED_AT, type RepCondition, type RepConditions } from "@/lib/runOfTwo";
+import { isRunOfTwoKey, RO2_KIT, RO2_STARTED_AT, type RepCondition, type RepConditions } from "@/lib/runOfTwo";
 import {
   lrEligibleSessionsForAthlete,
   type LREligibleSession,
@@ -924,7 +924,7 @@ export default function AthleteDetailPage() {
   );
   const has505 = filteredSessions.some((s) => hasCodReps(s, metricsBySession));
   const hasRunOfTwo = filteredSessions.some((s) =>
-    (metricsBySession.get(s.id) ?? []).some((r) => isRunOfTwoKey(r.key))
+    (metricsBySession.get(s.id) ?? []).some((r) => isRunOfTwoKey(r.key) && r.key !== RO2_STARTED_AT)
   );
   const hasLinearSprint = filteredSessions.some((s) => isLinearSprintSession(s, metricsBySession));
   // The COD protocol actually recorded (5-0-5 vs 5-10-5) varies by athlete/device —
@@ -1233,7 +1233,7 @@ export default function AthleteDetailPage() {
     return (
       <div className="space-y-2">
         {list.map((s) => {
-          const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT);
+          const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT && r.key !== RO2_KIT);
           const open = expanded.has(s.id);
           return (
             <div key={s.id} className="rounded-lg border border-slate-200 bg-white">
@@ -1328,7 +1328,7 @@ export default function AthleteDetailPage() {
   }
 
   function renderTrendSessionSummary(s: SessionRow) {
-    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT);
+    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT && r.key !== RO2_KIT);
     return (
       <span className="text-slate-600">
         {sessionDisplayName(s, rows)}
@@ -1338,7 +1338,7 @@ export default function AthleteDetailPage() {
   }
 
   function renderTrendSessionDetail(s: SessionRow) {
-    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT);
+    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT && r.key !== RO2_KIT);
     if (rows.length === 0) return <p className="text-xs text-slate-400">No metrics.</p>;
     return (
       <table className="w-full text-xs">

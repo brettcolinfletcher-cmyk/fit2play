@@ -214,7 +214,7 @@ function extractMetricsFromTrainingData(
       if (isRunOfTwoExercise(sd.exerciseName)) {
         const firstMotion = motions[0] as Record<string, unknown> | undefined;
         const ro2Side = side ?? normalizeSide(firstMotion?.side) ?? normalizeSide(sd.side);
-        for (const m of runOfTwoMetrics(motions, startedAtSec)) {
+        for (const m of runOfTwoMetrics(motions, startedAtSec, [mgObj.comment, sd.exerciseName])) {
           rows.push({ session_id: sessionId, rep_index: repIndex, side: ro2Side, ...m });
         }
         continue;
