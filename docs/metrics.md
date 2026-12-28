@@ -50,7 +50,8 @@ Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shutt
 | `ro2_start_accel` | Max acceleration on the first run | m/s2 |
 | `ro2_start_force`, `ro2_brake_force`, `ro2_out_force` | Average horizontal force: start to 90% of peak speed, 90% of peak to the turn, turn to 90% of peak. From speed change and body mass, corrected for the cable (1080's own force is only the cable) | N/kg |
 | `ro2_start_power`, `ro2_brake_power`, `ro2_out_power` | Average horizontal power over the same phases | W/kg |
-| `ro2_top_speed` | Fastest across both runs | m/s |
+| `ro2_run1_top_speed`, `ro2_run2_top_speed` | Per run. The cable resists the first and assists the second, so compare like with like | m/s |
+| `ro2_top_speed` | Fastest across both runs (nearly always the assisted one, not shown) | m/s |
 | `ro2_turn_decel` | Max deceleration on the first run (into the turn) | m/s2 |
 | `ro2_turn_accel` | Max acceleration on the second run (out of the turn) | m/s2 |
 | `ro2_distance` | Both runs added | m |

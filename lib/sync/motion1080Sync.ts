@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { insertSyncLog } from "./syncLog";
 import { syncExternalTeams, type ExternalMembership } from "./externalTeams";
 import { fetchAllRows } from "@/lib/fetchAllRows";
-import { isRunOfTwoExercise, RO2_STARTED_AT, runOfTwoMetrics } from "@/lib/runOfTwo";
+import { isRunOfTwoExercise, RO2_STARTED_AT, runOfTwoLegs, runOfTwoMetrics, type RunOfTwoLeg } from "@/lib/runOfTwo";
 
 const MOTION_BASE = "https://publicapi.1080motion.com";
 const MAX_TIME_SERIES_SAMPLES = 2000;
@@ -170,6 +170,26 @@ function runOfTwoRepIndexes(trainingData: unknown[]): { ro2: Set<number>; total:
     }
   }
   return { ro2, total: repIndex };
+}
+
+/** Rows for run_of_two_series (the graphs). Only reps with both lengths and samples. */
+function runOfTwoSeriesRows(sessionId: string, trainingData: unknown[], massKg: number | null) {
+  const rows: { session_id: string; rep_index: number; legs: RunOfTwoLeg[]; mass_kg: number | null }[] = [];
+  let repIndex = 0;
+  for (const setData of trainingData) {
+    if (!setData || typeof setData !== "object") continue;
+    const sd = setData as Record<string, unknown>;
+    if (!Array.isArray(sd.motionGroups)) continue;
+    for (const mg of sd.motionGroups) {
+      if (!mg || typeof mg !== "object") continue;
+      repIndex++;
+      const motions = (mg as Record<string, unknown>).motions;
+      if (!isRunOfTwoExercise(sd.exerciseName) || !Array.isArray(motions)) continue;
+      const legs = runOfTwoLegs(motions, (m) => decodeSampleDataBinary(m.sampleData));
+      if (legs) rows.push({ session_id: sessionId, rep_index: repIndex, legs, mass_kg: massKg });
+    }
+  }
+  return rows;
 }
 
 function tsToEpochSeconds(ts: unknown): number {
@@ -994,6 +1014,13 @@ export async function runMotion1080Sync(
           }
 
           const metricRows = extractMetricsFromTrainingData(sessionId, metricSource, tsToEpochSeconds(s.timestamp), massKg);
+          const seriesRows = reps.ro2.size > 0 ? runOfTwoSeriesRows(sessionId, metricSource, massKg) : [];
+          if (seriesRows.length > 0) {
+            const { error: serErr } = await supabase
+              .from("run_of_two_series")
+              .upsert(seriesRows, { onConflict: "session_id,rep_index" });
+            if (serErr) errors.push(`session ${wid} run of 2 curves: ${serErr.message}`);
+          }
           if (reps.ro2.size > 0) {
             // Shows in Vercel logs how 1080 laid the shuttle out (no athlete details).
             console.log(

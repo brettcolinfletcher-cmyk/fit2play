@@ -151,6 +151,146 @@ function posNum(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
 }
 
+/** The real lengths in a rep, in order, without the machine's own short cable movement. */
+function mainLegs(motions: unknown[]): { m: Record<string, unknown>; dist: number }[] {
+  const all = motions
+    .filter((m): m is Record<string, unknown> => !!m && typeof m === "object")
+    .map((m) => ({ m, dist: posNum(m.totalDistance) ?? 0 }));
+  const longest = Math.max(0, ...all.map((x) => x.dist));
+  return all.filter((x) => longest > 0 && x.dist >= longest * 0.5);
+}
+
+/** One length as stored for the graphs: time (s), distance from its start (m), cable pull (N). */
+export type RunOfTwoLeg = { toward: boolean | null; t: number[]; d: number[]; f: number[] };
+
+const STORED_HZ = 50;
+
+/** Both lengths thinned to 50 samples a second. Null unless it's a full run of 2 with samples. */
+export function runOfTwoLegs(
+  motions: unknown[],
+  readSamples: (motion: Record<string, unknown>) => RunOfTwoSample[]
+): RunOfTwoLeg[] | null {
+  const legs = mainLegs(motions);
+  if (legs.length !== 2) return null;
+  const round = (v: number, p: number) => Math.round(v * p) / p;
+  const out = legs.map(({ m }) => {
+    const s = readSamples(m);
+    const leg: RunOfTwoLeg = { toward: typeof m.isEccentric === "boolean" ? m.isEccentric : null, t: [], d: [], f: [] };
+    let next = -Infinity;
+    s.forEach((p, i) => {
+      if (p.t < next && i !== s.length - 1) return;
+      next = p.t + 1 / STORED_HZ - 1e-6;
+      leg.t.push(round(p.t - s[0]!.t, 1000));
+      leg.d.push(round(Math.abs(p.position - s[0]!.position), 1000));
+      leg.f.push(round(p.force ?? 0, 10));
+    });
+    return leg;
+  });
+  return out.every((l) => l.t.length >= 20) ? out : null;
+}
+
+export type RunOfTwoCurvePoint = {
+  t: number;
+  /** Total distance covered, so the way back carries on from the turn. */
+  distance: number;
+  speed: number; // km/h
+  acceleration: number; // m/s2, minus = slowing down
+  force: number | null; // N/kg, the player's own (cable taken out)
+  power: number | null; // W/kg
+};
+
+function movingAverage(v: number[], half: number): number[] {
+  const n = v.length;
+  const at = (i: number) => v[Math.min(n - 1, Math.max(0, i))]!;
+  let sum = 0;
+  for (let k = -half; k <= half; k++) sum += at(k);
+  return v.map((_, i) => {
+    const out = sum / (2 * half + 1);
+    sum += at(i + half + 1) - at(i - half);
+    return out;
+  });
+}
+
+function slope(y: number[], t: number[]): number[] {
+  return y.map((_, i) => {
+    const a = Math.max(0, i - 1);
+    const b = Math.min(y.length - 1, i + 1);
+    const dt = t[b]! - t[a]!;
+    return dt > 0 ? (y[b]! - y[a]!) / dt : 0;
+  });
+}
+
+/**
+ * Smooth curve through a whole run of 2. The two lengths are joined into one
+ * out-and-back track before smoothing, so speed passes through zero at the turn
+ * instead of being cut off there.
+ */
+export function runOfTwoCurve(legs: RunOfTwoLeg[], massKg: number | null): RunOfTwoCurvePoint[] {
+  const [a, b] = legs;
+  if (!a || !b || a.t.length < 2 || b.t.length < 2) return [];
+  const reach = a.d[a.d.length - 1]!;
+  const tTurn = a.t[a.t.length - 1]!;
+  const t = [...a.t, ...b.t.slice(1).map((x) => x + tTurn)];
+  const x = [...a.d, ...b.d.slice(1).map((d) => reach - d)];
+  const f = [...a.f, ...b.f.slice(1)];
+  const turnAt = a.t.length - 1;
+  const half = Math.max(1, Math.round((SMOOTH_S / (t[t.length - 1]! / (t.length - 1))) / 2));
+  const v = movingAverage(slope(x, t), half);
+  const acc = movingAverage(slope(v, t), Math.max(1, Math.round(half / 2)));
+  const canForce = !!massKg && massKg > 0 && a.toward != null && b.toward != null;
+  return t.map((time, i) => {
+    const back = i > turnAt;
+    const dir = back ? -1 : 1;
+    const speed = Math.max(0, v[i]! * dir);
+    const acceleration = acc[i]! * dir;
+    const toward = back ? b.toward : a.toward;
+    const force = canForce ? acceleration + ((toward ? -1 : 1) * f[i]!) / massKg! : null;
+    return {
+      t: time,
+      distance: back ? 2 * reach - x[i]! : x[i]!,
+      speed: speed * 3.6,
+      acceleration,
+      force,
+      power: force == null ? null : force * speed,
+    };
+  });
+}
+
+export type CurveMetric = "speed" | "acceleration" | "force" | "power";
+
+/** Puts several curves on one shared axis (distance or time) so they can be drawn together. */
+export function alignCurves(
+  curves: Record<string, RunOfTwoCurvePoint[]>,
+  metric: CurveMetric,
+  over: "distance" | "t"
+): Record<string, number | null>[] {
+  const step = over === "distance" ? 0.1 : 0.02;
+  const end = Math.max(0, ...Object.values(curves).map((c) => c[c.length - 1]?.[over] ?? 0));
+  const cursor: Record<string, number> = {};
+  const rows: Record<string, number | null>[] = [];
+  for (let n = 0; n * step <= end + 1e-9; n++) {
+    const at = n * step;
+    const row: Record<string, number | null> = { x: Math.round(at * 100) / 100 };
+    for (const [key, c] of Object.entries(curves)) {
+      let i = cursor[key] ?? 0;
+      while (i < c.length - 1 && c[i + 1]![over] < at) i++;
+      cursor[key] = i;
+      const p = c[i];
+      const q = c[i + 1];
+      if (!p || !q || at > c[c.length - 1]![over]) {
+        row[key] = null;
+        continue;
+      }
+      const y1 = p[metric];
+      const y2 = q[metric];
+      const w = q[over] - p[over];
+      row[key] = y1 == null || y2 == null ? null : w > 0 ? y1 + ((y2 - y1) * (at - p[over])) / w : y1;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
 /**
  * Metrics for one rep. 1080 saves each length of a shuttle as its own `motion`
  * inside the rep, so a full run of 2 has two. A much shorter motion (under half
@@ -169,11 +309,7 @@ export function runOfTwoMetrics(
   readSamples?: (motion: Record<string, unknown>) => RunOfTwoSample[],
   massKg?: number | null
 ): RunOfTwoMetric[] {
-  const all = motions
-    .filter((m): m is Record<string, unknown> => !!m && typeof m === "object")
-    .map((m) => ({ m, dist: posNum(m.totalDistance) ?? 0 }));
-  const longest = Math.max(0, ...all.map((x) => x.dist));
-  const legs = all.filter((x) => longest > 0 && x.dist >= longest * 0.5);
+  const legs = mainLegs(motions);
 
   const out: RunOfTwoMetric[] = [{ key: RO2_STARTED_AT, value: startedAtSec, unit: null }];
   if (legs.length === 0 || legs.length > 2) return out;
@@ -193,6 +329,10 @@ export function runOfTwoMetrics(
   if (t1 != null && t2 != null) push("ro2_time", t1 + t2, "s");
   const speeds = legs.map((x) => posNum(x.m.topSpeed)).filter((v): v is number => v != null);
   push("ro2_top_speed", speeds.length ? Math.max(...speeds) : null, "m/s");
+  // Kept per run: the cable resists the first run and pulls the player back in on
+  // the second, so the overall top speed is nearly always the assisted one.
+  push("ro2_run1_top_speed", posNum(a?.topSpeed), "m/s");
+  push("ro2_run2_top_speed", posNum(b?.topSpeed), "m/s");
   // Braking into the turn is on the first run, accelerating out of it on the second.
   push("ro2_start_accel", stat(a, "accelerationMax"), "m/s2");
   push("ro2_turn_decel", stat(a, "decelerationMax"), "m/s2");
@@ -354,7 +494,8 @@ export const RO2_METRICS: RunOfTwoMetricDef[] = [
   { key: "ro2_0_5m_time", label: "0–5 m", unit: "s", digits: 2, better: "low" },
   { key: "ro2_0_10m_time", label: "0–10 m", unit: "s", digits: 2, better: "low" },
   { key: "ro2_turn_time", label: "Turn time, 5 m in + 5 m out", unit: "s", digits: 2, better: "low" },
-  { key: "ro2_top_speed", group: "Speed", label: "Max velocity", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
+  { key: "ro2_run1_top_speed", group: "Speed", label: "Max velocity, first run", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
+  { key: "ro2_run2_top_speed", label: "Max velocity, second run (cable assisted)", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
   { key: "ro2_start_accel", label: "Max acceleration, start", unit: "m/s²", digits: 2, better: "high" },
   { key: "ro2_turn_decel", label: "Max deceleration, into the turn", unit: "m/s²", digits: 2, better: "high" },
   { key: "ro2_turn_accel", label: "Max acceleration, out of the turn", unit: "m/s²", digits: 2, better: "high" },

@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import RunOfTwoGraph from "@/components/athletes/RunOfTwoGraph";
 import SectionComment from "@/components/athletes/SectionComment";
 import { formatChartAxisDate, type ReportMetricRow, type ReportSessionRow } from "@/lib/reportCore";
 import {
@@ -32,6 +33,14 @@ type Props = {
   /** value null = back to the automatic rule. Resolves to an error message, or null when saved. */
   onSetCondition: (sessionId: string, repIndex: number, value: RepCondition | null) => Promise<string | null>;
 };
+
+/** The four numbers that show where a run of 2 is won or lost. */
+const HEADLINES: { key: string; label: string }[] = [
+  { key: "ro2_time", label: "Total time" },
+  { key: "ro2_0_10m_time", label: "0–10 m" },
+  { key: "ro2_turn_time", label: "Turn time" },
+  { key: "ro2_run1_top_speed", label: "Max velocity, first run" },
+];
 
 const fmt = (v: number | null, digits: number) => (v == null ? "—" : v.toFixed(digits));
 
@@ -107,6 +116,37 @@ export default function RunOfTwoSection({
           Some runs only have one length recorded, so they have no total time.
         </p>
       ) : null}
+
+      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {HEADLINES.map((h) => {
+          const m = RO2_METRICS.find((x) => x.key === h.key)!;
+          const none = bestRunOfTwo(day, m, "no_pads");
+          const pads = bestRunOfTwo(day, m, "pads");
+          const diff = none != null && pads != null ? pads - none : null;
+          return (
+            <div key={h.key} className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+              <p className="text-xs text-slate-400">
+                {h.label} ({m.unit})
+              </p>
+              <dl className="mt-2 grid grid-cols-2 gap-2">
+                {([["No pads", none], ["Pads", pads]] as const).map(([name, v]) => (
+                  <div key={name}>
+                    <dt className="text-[11px] text-slate-500">{name}</dt>
+                    <dd className="font-mono text-xl font-semibold text-slate-100">{fmt(v, m.digits)}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-2 text-xs text-slate-500">
+                {diff == null
+                  ? "Needs a run in each kit"
+                  : `Pads ${diff > 0 ? "+" : ""}${diff.toFixed(m.digits)} ${m.unit}`}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+
+      <RunOfTwoGraph day={day} />
 
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40 p-4">
         <table className="w-full min-w-[44rem] text-sm">

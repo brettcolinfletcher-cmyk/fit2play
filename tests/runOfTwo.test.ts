@@ -3,12 +3,15 @@ import { buildDayIndex, latestResults } from "@/lib/dayComparison";
 import { computePerformanceSummary } from "@/lib/performanceSummary";
 import { isLinearSprintSession, rowsOfRepKind, type ReportMetricRow, type ReportSessionRow } from "@/lib/reportCore";
 import {
+  alignCurves,
   bestRunOfTwo,
   isRunOfTwoExercise,
   kitFromText,
   phaseOutputs,
   RO2_METRICS,
+  runOfTwoCurve,
   runOfTwoDays,
+  runOfTwoLegs,
   runOfTwoMetrics,
   sideGap,
   timeToDistance,
@@ -106,7 +109,7 @@ describe("run of 2: split and turn times", () => {
   });
   it("left / right gap names the better side", () => {
     const time = RO2_METRICS.find((m) => m.key === "ro2_time")!;
-    const speed = RO2_METRICS.find((m) => m.key === "ro2_top_speed")!;
+    const speed = RO2_METRICS.find((m) => m.key === "ro2_run1_top_speed")!;
     expect(sideGap(time, 8, 8.2)).toEqual({ better: "left", pct: expect.closeTo(2.5) });
     expect(sideGap(speed, 24, 25)).toEqual({ better: "right", pct: expect.closeTo(4) });
     expect(sideGap(time, 8, 8)).toEqual({ better: null, pct: 0 });
@@ -143,6 +146,53 @@ describe("run of 2: force and power by phase", () => {
     expect(phaseOutputs(rep(3, 5, 6, 0), 0, false)).toBeNull();
     const m = asMap(runOfTwoMetrics([leg(17, 3), leg(17, 3)], 1, [], () => rep(3, 5, 6, 0), null));
     expect(m.ro2_brake_force).toBeUndefined();
+  });
+});
+
+describe("run of 2: graphs", () => {
+  /** 17.5 m each way: 3 m/s2 up to 6 m/s, then 5 m/s2 down to a stop. 200 Hz, 35 N of cable. */
+  const track = (dir: 1 | -1) => {
+    const up = 2, down = 1.2, cruise = (17.5 - 6 - 3.6) / 6, end = up + cruise + down;
+    return Array.from({ length: Math.round(end * 200) + 1 }, (_, i) => {
+      const t = i / 200;
+      const d = t <= up ? 1.5 * t * t : t <= up + cruise ? 6 + 6 * (t - up)
+        : 6 + 6 * cruise + 6 * (t - up - cruise) - 2.5 * (t - up - cruise) ** 2;
+      return { t, position: -100 + dir * d, force: 35 };
+    });
+  };
+  const motions = [{ ...leg(17.5, 4.5), isEccentric: false, s: track(1) }, { ...leg(17.5, 4.5), isEccentric: true, s: track(-1) }];
+  const legs = runOfTwoLegs(motions, (m) => m.s as { t: number; position: number }[])!;
+  const curve = runOfTwoCurve(legs, 70);
+
+  it("thins the samples to about 50 a second and keeps the ends", () => {
+    expect(legs[0]!.t.length).toBeGreaterThan(200);
+    expect(legs[0]!.t.length).toBeLessThan(260);
+    expect(legs[0]!.d.at(-1)).toBeCloseTo(17.5, 1);
+  });
+  it("runs 0 to 35 m, hits zero speed at the turn and the right top speed", () => {
+    expect(curve.at(-1)!.distance).toBeCloseTo(35, 0);
+    const turn = curve.reduce((a, b) => (Math.abs(b.distance - 17.5) < Math.abs(a.distance - 17.5) ? b : a));
+    expect(turn.speed).toBeLessThan(2);
+    expect(Math.max(...curve.map((p) => p.speed))).toBeCloseTo(21.6, 0);
+    for (let i = 1; i < curve.length; i++) expect(curve[i]!.distance).toBeGreaterThanOrEqual(curve[i - 1]!.distance - 1e-6);
+  });
+  it("braking is negative, and force takes the cable out", () => {
+    expect(Math.min(...curve.map((p) => p.acceleration))).toBeLessThan(-3.5);
+    const first = curve.find((p) => p.t > 1)!;
+    expect(first.force! - first.acceleration).toBeCloseTo(0.5);
+    const back = curve.findLast((p) => p.t < 6)!;
+    expect(back.force! - back.acceleration).toBeCloseTo(-0.5);
+    expect(runOfTwoCurve(legs, null)[50]!.force).toBeNull();
+  });
+  it("lines two runs up on one axis and leaves gaps past the end", () => {
+    const rows = alignCurves({ a: curve, b: curve.filter((p) => p.distance <= 20) }, "speed", "distance");
+    expect(rows[100]).toMatchObject({ x: 10 });
+    expect(rows[100]!.a).toBeCloseTo(rows[100]!.b!);
+    expect(rows[300]!.b).toBeNull();
+    expect(rows[300]!.a).not.toBeNull();
+  });
+  it("needs both lengths", () => {
+    expect(runOfTwoLegs(motions.slice(0, 1), (m) => m.s as { t: number; position: number }[])).toBeNull();
   });
 });
 
