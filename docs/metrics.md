@@ -35,3 +35,19 @@ Query `metrics` and use keys as stored. **Do not** add read-side alias maps; pro
 - `lib/parse1080Csv.ts` / `lib/load1080.ts` — CSV parsing column names (upstream of upload routes)
 - Force plate / Hawkins keys — see upload normalizers and `lib/uploadForceplateNormalize.ts`
 - Hop tests — `hop_tests` table, not `metrics.key`
+
+## Run of 2 (cricket) — 1080 "Shuttle Run"
+
+Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shuttle reps never get the general 1080 keys, so they stay out of sprint, COD, ranking, squad and target numbers.
+
+| Key | Meaning | Unit |
+| --- | --- | --- |
+| `ro2_time` | First run + second run (only when both were recorded) | s |
+| `ro2_run1_time`, `ro2_run2_time` | Each run | s |
+| `ro2_top_speed` | Fastest across both runs | m/s |
+| `ro2_turn_decel` | Max deceleration on the first run (into the turn) | m/s2 |
+| `ro2_turn_accel` | Max acceleration on the second run (out of the turn) | m/s2 |
+| `ro2_distance` | Both runs added | m |
+| `ro2_started_at` | Session start, epoch seconds. Used to order reps, not a result | |
+
+`side` = starting foot and turning side. Kit: with four reps on the day, the first two are without pads and the last two with. `sessions.rep_conditions` holds staff corrections per rep.

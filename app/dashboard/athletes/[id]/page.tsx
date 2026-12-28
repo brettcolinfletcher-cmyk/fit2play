@@ -30,6 +30,7 @@ import ForcePlateSingleLegDJSection, {
 import HopTestsSection from "@/components/athletes/HopTestsSection";
 import LRStartingLegEditor from "@/components/athletes/LRStartingLegEditor";
 import PdfExportModal from "@/components/athletes/PdfExportModal";
+import RunOfTwoSection from "@/components/athletes/RunOfTwoSection";
 import SectionComment from "@/components/athletes/SectionComment";
 import SectionJumpNav from "@/components/athletes/SectionJumpNav";
 import SnapshotHeader from "@/components/athletes/SnapshotHeader";
@@ -66,6 +67,7 @@ import {
 } from "@/lib/athleteReportData";
 import { groupSessionsByDate } from "@/lib/sessionDateGroups";
 import { codTestLabel, rowsOfRepKind, sessionDisplayName } from "@/lib/reportCore";
+import { isRunOfTwoKey, RO2_STARTED_AT, type RepCondition, type RepConditions } from "@/lib/runOfTwo";
 import {
   lrEligibleSessionsForAthlete,
   type LREligibleSession,
@@ -171,6 +173,14 @@ const METRIC_LABELS: Record<string, string> = {
   split_20m_time: "0–20 m Time",
   split_30m_time: "0–30 m Time",
   split_40m_time: "0–40 m Time",
+  // Run of 2 (cricket)
+  ro2_time: "Run of 2 Total Time",
+  ro2_run1_time: "First Run Time",
+  ro2_run2_time: "Second Run Time",
+  ro2_top_speed: "Top Speed",
+  ro2_turn_decel: "Braking Into Turn",
+  ro2_turn_accel: "Acceleration Out Of Turn",
+  ro2_distance: "Total Distance",
 };
 
 function titleCaseWords(s: string): string {
@@ -222,6 +232,7 @@ type SessionRow = {
   session_name?: string | null;
   external_name?: string | null;
   exercise_names?: string[] | null;
+  rep_conditions?: RepConditions | null;
 };
 
 type MetricRow = {
@@ -649,6 +660,25 @@ export default function AthleteDetailPage() {
     [id]
   );
 
+  // Run of 2: staff correction of a rep's kit. null = back to the automatic rule.
+  const handleSetRepCondition = useCallback(
+    async (sessionId: string, repIndex: number, value: RepCondition | null): Promise<string | null> => {
+      const previous = sessions.find((s) => s.id === sessionId)?.rep_conditions ?? null;
+      const next: RepConditions = { ...(previous ?? {}) };
+      if (value) next[String(repIndex)] = value;
+      else delete next[String(repIndex)];
+      const saved = Object.keys(next).length ? next : null;
+      const { error: upErr } = await supabase
+        .from("sessions")
+        .update({ rep_conditions: saved })
+        .eq("id", sessionId);
+      if (upErr) return upErr.message;
+      setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, rep_conditions: saved } : s)));
+      return null;
+    },
+    [sessions]
+  );
+
   const reloadVisibility = useCallback(async () => {
     if (!id) return;
     setVisibility(await fetchReportVisibility(id));
@@ -750,7 +780,7 @@ export default function AthleteDetailPage() {
         supabase.from("sessions").select(cols).eq("athlete_id", id).order("session_date", { ascending: false });
       const [{ data: a, error: aErr }, firstLoad] = await Promise.all([
         athletePromise,
-        loadSessions(`${SESSION_COLS}, session_name, external_name`),
+        loadSessions(`${SESSION_COLS}, session_name, external_name, rep_conditions`),
       ]);
       if (cancelled) return;
       if (aErr || !a) { setError(aErr?.message ?? "Athlete not found"); setLoading(false); return; }
@@ -759,7 +789,7 @@ export default function AthleteDetailPage() {
         error: { message: string } | null;
       };
       // Session name columns not migrated yet: load without them.
-      if (sErr && /session_name|external_name/.test(sErr.message)) {
+      if (sErr && /session_name|external_name|rep_conditions/.test(sErr.message)) {
         ({ data: s, error: sErr } = (await loadSessions(SESSION_COLS)) as unknown as {
           data: SessionRow[] | null;
           error: { message: string } | null;
@@ -893,6 +923,9 @@ export default function AthleteDetailPage() {
     [filteredSessions]
   );
   const has505 = filteredSessions.some((s) => hasCodReps(s, metricsBySession));
+  const hasRunOfTwo = filteredSessions.some((s) =>
+    (metricsBySession.get(s.id) ?? []).some((r) => isRunOfTwoKey(r.key))
+  );
   const hasLinearSprint = filteredSessions.some((s) => isLinearSprintSession(s, metricsBySession));
   // The COD protocol actually recorded (5-0-5 vs 5-10-5) varies by athlete/device —
   // derive the label from the real test_sub_type instead of hardcoding one.
@@ -1200,7 +1233,7 @@ export default function AthleteDetailPage() {
     return (
       <div className="space-y-2">
         {list.map((s) => {
-          const rows = metricsBySession.get(s.id) ?? [];
+          const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT);
           const open = expanded.has(s.id);
           return (
             <div key={s.id} className="rounded-lg border border-slate-200 bg-white">
@@ -1295,7 +1328,7 @@ export default function AthleteDetailPage() {
   }
 
   function renderTrendSessionSummary(s: SessionRow) {
-    const rows = metricsBySession.get(s.id) ?? [];
+    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT);
     return (
       <span className="text-slate-600">
         {sessionDisplayName(s, rows)}
@@ -1305,7 +1338,7 @@ export default function AthleteDetailPage() {
   }
 
   function renderTrendSessionDetail(s: SessionRow) {
-    const rows = metricsBySession.get(s.id) ?? [];
+    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT);
     if (rows.length === 0) return <p className="text-xs text-slate-400">No metrics.</p>;
     return (
       <table className="w-full text-xs">
@@ -1724,6 +1757,17 @@ export default function AthleteDetailPage() {
                   initialComment={sectionNote("cod")}
                 />
               </section>
+            )}
+
+            {/* ── Run of 2 (cricket), separate from the COD tests ── */}
+            {hasRunOfTwo && visibility.isSectionVisible("run_of_two") && (
+              <RunOfTwoSection
+                athleteId={id}
+                sessions={filteredSessions}
+                metricsBySession={metricsBySession}
+                sectionComment={sectionNote("run_of_two")}
+                onSetCondition={handleSetRepCondition}
+              />
             )}
 
             {cmjSeries.length > 0 && visibility.isSectionVisible("cmj") && inProtocol("cmj") && (

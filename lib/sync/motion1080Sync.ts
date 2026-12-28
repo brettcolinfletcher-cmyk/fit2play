@@ -2,6 +2,8 @@ import { Buffer } from "node:buffer";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { insertSyncLog } from "./syncLog";
 import { syncExternalTeams, type ExternalMembership } from "./externalTeams";
+import { fetchAllRows } from "@/lib/fetchAllRows";
+import { isRunOfTwoExercise, RO2_STARTED_AT, runOfTwoMetrics } from "@/lib/runOfTwo";
 
 const MOTION_BASE = "https://publicapi.1080motion.com";
 const MAX_TIME_SERIES_SAMPLES = 2000;
@@ -153,9 +155,32 @@ type MetricRow = {
 
 // ─── Metric extraction ────────────────────────────────────────────────────────
 
+/** Rep numbers (same running count as the metrics) that belong to a run-of-2 set. */
+function runOfTwoRepIndexes(trainingData: unknown[]): { ro2: Set<number>; total: number } {
+  const ro2 = new Set<number>();
+  let repIndex = 0;
+  for (const setData of trainingData) {
+    if (!setData || typeof setData !== "object") continue;
+    const sd = setData as Record<string, unknown>;
+    if (!Array.isArray(sd.motionGroups)) continue;
+    for (const mg of sd.motionGroups) {
+      if (!mg || typeof mg !== "object") continue;
+      repIndex++;
+      if (isRunOfTwoExercise(sd.exerciseName)) ro2.add(repIndex);
+    }
+  }
+  return { ro2, total: repIndex };
+}
+
+function tsToEpochSeconds(ts: unknown): number {
+  const ms = typeof ts === "string" ? Date.parse(ts) : typeof ts === "number" ? (ts > 1e12 ? ts : ts * 1000) : NaN;
+  return Number.isFinite(ms) ? Math.round(ms / 1000) : 0;
+}
+
 function extractMetricsFromTrainingData(
   sessionId: string,
-  trainingData: unknown[]
+  trainingData: unknown[],
+  startedAtSec: number
 ): MetricRow[] {
   const rows: MetricRow[] = [];
 
@@ -183,6 +208,17 @@ function extractMetricsFromTrainingData(
 
       const motions = mgObj.motions;
       if (!Array.isArray(motions)) continue;
+
+      // Run of 2 (cricket shuttle): both lengths matter, so it skips the
+      // single-motion rule below and is stored under its own ro2_* keys.
+      if (isRunOfTwoExercise(sd.exerciseName)) {
+        const firstMotion = motions[0] as Record<string, unknown> | undefined;
+        const ro2Side = side ?? normalizeSide(firstMotion?.side) ?? normalizeSide(sd.side);
+        for (const m of runOfTwoMetrics(motions, startedAtSec)) {
+          rows.push({ session_id: sessionId, rep_index: repIndex, side: ro2Side, ...m });
+        }
+        continue;
+      }
 
       // A motionGroup can carry more than one `motion` entry for the same
       // rep/side. Confirmed real case (session 91706a68, "5-0-5 Assisted
@@ -273,7 +309,8 @@ function extractMetricsFromTrainingData(
 
 function extractSplitMetrics(
   sessionId: string,
-  splitData: unknown
+  splitData: unknown,
+  reps: { ro2: Set<number>; total: number }
 ): MetricRow[] {
   const rows: MetricRow[] = [];
   if (!splitData || typeof splitData !== "object") return rows;
@@ -281,11 +318,16 @@ function extractSplitMetrics(
   const sd = splitData as Record<string, unknown>;
   const reports = sd.reports;
   if (!Array.isArray(reports)) return rows;
+  // Leave run-of-2 reps out. If the report count doesn't line up with the reps
+  // there is no telling which reports are shuttles, so store none: sprint splits
+  // are also derived from the time series (refresh_sprint_splits).
+  if (reps.ro2.size > 0 && reports.length !== reps.total) return rows;
 
   let repIndex = 0;
   for (const report of reports) {
     if (!report || typeof report !== "object") continue;
     repIndex++;
+    if (reps.ro2.has(repIndex)) continue;
     const r = report as Record<string, unknown>;
     const splits = r.splits;
     if (!Array.isArray(splits)) continue;
@@ -431,7 +473,7 @@ async function sync1080SprintTimeSeries(
 
   const { data: sessions, error: listErr } = await supabase
     .from("sessions")
-    .select("id, external_id")
+    .select("id, external_id, exercise_names")
     .eq("source", "1080")
     .eq("test_type", "1080_sprint")
     .not("external_id", "is", null);
@@ -445,6 +487,9 @@ async function sync1080SprintTimeSeries(
     const sessionId = srow.id as string;
     const externalId = srow.external_id as string;
     if (!externalId) continue;
+    // Run-of-2 reps have no sprint curve; don't re-download these every night.
+    const names = (srow.exercise_names ?? []) as string[];
+    if (names.length > 0 && names.every(isRunOfTwoExercise)) continue;
 
     const { count, error: cntErr } = await supabase
       .from("sprint_time_series")
@@ -487,6 +532,7 @@ async function sync1080SprintTimeSeries(
         if (!mg || typeof mg !== "object") continue;
         const mgObj = mg as Record<string, unknown>;
         repCounter++;
+        if (isRunOfTwoExercise(sd.exerciseName)) continue;
         const motions = mgObj.motions;
         if (!Array.isArray(motions)) continue;
 
@@ -787,12 +833,22 @@ export async function runMotion1080Sync(
     const refreshCutoff = PERTH_DATE.format(new Date(Date.now() - REFRESH_DAYS * 86_400_000));
     const { data: existingRows } = await supabase
       .from("sessions")
-      .select("sync_dedupe_key, test_sub_type, session_date")
+      .select("id, sync_dedupe_key, test_sub_type, session_date, exercise_names")
       .eq("source", "1080")
       .not("sync_dedupe_key", "is", null);
+    // Sessions with a shuttle set saved before run of 2 existed get pulled once more.
+    const { data: ro2Rows, error: ro2Err } = await fetchAllRows<{ session_id: string }>((from, to) =>
+      supabase.from("metrics").select("session_id").eq("key", RO2_STARTED_AT).order("id").range(from, to)
+    );
+    const ro2Done = new Set(ro2Rows.map((r) => String(r.session_id)));
+    const needsRunOfTwo = (r: { id: unknown; exercise_names: unknown }) =>
+      !ro2Err &&
+      Array.isArray(r.exercise_names) &&
+      r.exercise_names.some(isRunOfTwoExercise) &&
+      !ro2Done.has(String(r.id));
     const completeKeys = new Set(
       (existingRows ?? [])
-        .filter((r) => r.test_sub_type && String(r.session_date) < refreshCutoff)
+        .filter((r) => r.test_sub_type && String(r.session_date) < refreshCutoff && !needsRunOfTwo(r))
         .map((r) => String(r.sync_dedupe_key))
     );
 
@@ -859,6 +915,7 @@ export async function runMotion1080Sync(
       if (completeKeys.has(syncDedupeKey) && sessionDate < refreshCutoff) continue;
       processedSessionIds.push(sessionId);
 
+      let reps: ReturnType<typeof runOfTwoRepIndexes> = { ro2: new Set(), total: 0 };
       try {
         // ── 3b. Fetch TrainingData (actual metrics) ───────────────────────────
         const tdRes = await motionFetch(`${MOTION_BASE}/TrainingData/Session/${wid}`, { headers });
@@ -869,10 +926,17 @@ export async function runMotion1080Sync(
           const tdRaw = await tdRes.json();
           const trainingData = Array.isArray(tdRaw) ? tdRaw : [];
 
-          // Derive exercise name from first set
+          reps = runOfTwoRepIndexes(trainingData);
+
+          // Derive exercise name from first set. A shuttle set only names the
+          // session when there is nothing else in it: test_sub_type decides how
+          // the session's other reps are read (sprint or COD).
           let exerciseName: string | null = null;
           if (trainingData.length > 0) {
-            const first = trainingData[0] as Record<string, unknown>;
+            const first = (trainingData.find((t) => {
+              const n = t && typeof t === "object" ? (t as Record<string, unknown>).exerciseName : null;
+              return typeof n === "string" && !isRunOfTwoExercise(n);
+            }) ?? trainingData[0]) as Record<string, unknown>;
             if (typeof first.exerciseName === "string") exerciseName = first.exerciseName;
           }
 
@@ -897,7 +961,35 @@ export async function runMotion1080Sync(
           // Clear old metrics and insert new
           await supabase.from("metrics").delete().eq("session_id", sessionId);
 
-          const metricRows = extractMetricsFromTrainingData(sessionId, trainingData);
+          // Shuttle curves saved before run of 2 existed would feed the sprint splits.
+          if (reps.ro2.size > 0) {
+            await supabase
+              .from("sprint_time_series")
+              .delete()
+              .eq("session_id", sessionId)
+              .in("rep_index", [...reps.ro2]);
+          }
+
+          const metricRows = extractMetricsFromTrainingData(sessionId, trainingData, tsToEpochSeconds(s.timestamp));
+          if (reps.ro2.size > 0) {
+            // Shows in Vercel logs how 1080 laid the shuttle out (no athlete details).
+            console.log(
+              `[1080 sync] run of 2 session ${wid}:`,
+              JSON.stringify(
+                trainingData.flatMap((t) => {
+                  const sd = (t ?? {}) as { exerciseName?: unknown; motionGroups?: unknown };
+                  if (!isRunOfTwoExercise(sd.exerciseName) || !Array.isArray(sd.motionGroups)) return [];
+                  return (sd.motionGroups as { side?: unknown; motions?: unknown }[]).map((g) => ({
+                    side: g?.side ?? null,
+                    motions: (Array.isArray(g?.motions) ? (g.motions as Record<string, unknown>[]) : []).map((m) => [
+                      m?.totalDistance,
+                      m?.totalTime,
+                    ]),
+                  }));
+                })
+              ).slice(0, 1500)
+            );
+          }
           if (metricRows.length > 0) {
             const { error: mErr } = await supabase.from("metrics").insert(metricRows);
             if (mErr) errors.push(`session ${wid} metrics insert: ${mErr.message}`);
@@ -913,7 +1005,7 @@ export async function runMotion1080Sync(
 
         if (splitRes.ok) {
           const splitRaw = await splitRes.json();
-          const splitRows = extractSplitMetrics(sessionId, splitRaw);
+          const splitRows = extractSplitMetrics(sessionId, splitRaw, reps);
           if (splitRows.length > 0) {
             await supabase.from("metrics").insert(splitRows);
           }

@@ -16,6 +16,7 @@ export type ReportSection = {
 export const REPORT_SECTIONS: ReportSection[] = [
   { key: "linear", label: "Sprint — Linear", source: "1080" },
   { key: "cod", label: "Change of direction", source: "1080" },
+  { key: "run_of_two", label: "Run of 2 (cricket)", source: "1080" },
   { key: "lr_settings", label: "Left/Right (1080)", source: "1080" },
   { key: "cmj", label: "Countermovement jump", source: "hawkins" },
   { key: "drop_jump", label: "Drop jump", source: "hawkins" },

@@ -22,6 +22,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "linear", label: "Sprint", group: "detail" },
   { id: "sprint-reps", label: "Sprint reps", group: "detail" },
   { id: "cod", label: "COD", group: "detail" },
+  { id: "run_of_two", label: "Run of 2", group: "detail" },
   { id: "cmj", label: "CMJ", group: "detail" },
   { id: "drop_jump", label: "Drop jump", group: "detail" },
   { id: "drop_jump_single", label: "SL drop jump", group: "detail" },

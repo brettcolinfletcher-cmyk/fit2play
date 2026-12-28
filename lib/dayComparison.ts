@@ -24,10 +24,12 @@ import {
   type ReportMetricRow,
   type ReportSessionRow,
 } from "@/lib/reportCore";
+import { isRunOfTwoKey, KIT_LABEL, RO2_TITLE, runOfTwoDays } from "@/lib/runOfTwo";
 
 export type CompareFamily =
   | "sprint"
   | "cod"
+  | "run_of_two"
   | "speed_other"
   | "cmj"
   | "dj"
@@ -39,6 +41,7 @@ export type CompareFamily =
 export const COMPARE_FAMILY_ORDER: CompareFamily[] = [
   "sprint",
   "cod",
+  "run_of_two",
   "speed_other",
   "cmj",
   "dj",
@@ -50,6 +53,7 @@ export const COMPARE_FAMILY_ORDER: CompareFamily[] = [
 export const COMPARE_FAMILY_TITLE: Record<CompareFamily, string> = {
   sprint: "Sprint",
   cod: "Change of direction",
+  run_of_two: RO2_TITLE,
   speed_other: "Other speed tests",
   cmj: "Countermovement jump",
   dj: "Drop jump",
@@ -61,6 +65,7 @@ export const COMPARE_FAMILY_TITLE: Record<CompareFamily, string> = {
 const FAMILY_SHORT: Record<CompareFamily, string> = {
   sprint: "Sprint",
   cod: "COD",
+  run_of_two: "Run of 2",
   speed_other: "Speed (other)",
   cmj: "CMJ",
   dj: "Drop jump",
@@ -134,6 +139,14 @@ const SPECS: Record<CompareFamily, MetricSpec[]> = {
     spec("top_speed", "Top speed", [{ key: "top_speed", tx: msToKmh }], "max", "km/h", 1),
     spec("decel_max", "Peak deceleration", "decel_max", "max", "m/s²", 2),
     spec("accel_max", "Peak re-acceleration", "accel_max", "max", "m/s²", 2),
+  ],
+  run_of_two: [
+    spec("time", "Total time", "ro2_time", "min", "s", 2),
+    spec("run1", "First run", "ro2_run1_time", "min", "s", 2),
+    spec("run2", "Second run", "ro2_run2_time", "min", "s", 2),
+    spec("top_speed", "Top speed", [{ key: "ro2_top_speed", tx: msToKmh }], "max", "km/h", 1),
+    spec("turn_decel", "Braking into the turn", "ro2_turn_decel", "max", "m/s²", 2),
+    spec("turn_accel", "Acceleration out of the turn", "ro2_turn_accel", "max", "m/s²", 2),
   ],
   speed_other: [
     spec("top_speed", "Top speed", [{ key: "top_speed", tx: msToKmh }], "max", "km/h", 1),
@@ -339,6 +352,7 @@ function add1080Session(
   const label = (s.test_sub_type ?? "").trim().replace(/\s+/g, " ") || "Speed test";
   const kinds = repKinds1080(label, rows);
   for (const r of rows) {
+    if (isRunOfTwoKey(r.key)) continue; // own test, see buildDayIndex
     const kind = kinds.get(String(r.rep_index ?? "x")) ?? null;
     const family: CompareFamily =
       kind === "sprint" ? "sprint" : kind === "cod" ? "cod" : "speed_other";
@@ -469,6 +483,21 @@ export function buildDayIndex(
       add1080Session(index, date, s, rows);
     } else if (b === "hawkins") {
       addHawkinsSession(index, date, s, rows);
+    }
+  }
+  // Run of 2: one test per kit. Worked out across the whole day, since with /
+  // without pads comes from the order of the reps.
+  for (const day of runOfTwoDays(sessions, metricsBySession)) {
+    for (const rep of day.reps) {
+      if (rep.excluded) continue;
+      const td = getTestDay(
+        index,
+        day.date,
+        "run_of_two",
+        `run_of_two:${rep.kit ?? "unset"}`,
+        rep.kit ? KIT_LABEL[rep.kit] : "Kit not set"
+      );
+      for (const [key, value] of Object.entries(rep.values)) pushValue(td, key, value, rep.side ?? "both");
     }
   }
   for (const h of hopTests) {
@@ -644,7 +673,8 @@ function compareTest(
         buildRow(`${s.id}|${side}`, unitLabel(name, s.unit), values, s.digits, s.higherBetter, reference)
       );
     }
-    if (!lsiSpec && s.higherBetter) {
+    // Run of 2: the result is a time, so an LSI on top speed would mislead.
+    if (!lsiSpec && s.higherBetter && base.family !== "run_of_two") {
       if (resolved.some((r) => r.has(`${s.id}|left`) && r.has(`${s.id}|right`))) lsiSpec = s;
     }
   }
@@ -727,6 +757,7 @@ export function defaultCompareDays(options: TestDayOption[], count = 4): string[
 const HEADLINE_SPECS: Record<CompareFamily, string[]> = {
   sprint: ["top_speed", "split_10", "split_0_5"],
   cod: ["cod_0_5", "decel_max"],
+  run_of_two: ["time", "turn_decel"],
   speed_other: ["top_speed", "split_0_5"],
   cmj: ["jump_height", "mrsi"],
   dj: ["rsi", "contact_time"],

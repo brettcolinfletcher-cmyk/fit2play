@@ -5,6 +5,8 @@
 // unnecessary/risky to drag into a server route's bundle. lib/athleteReportData.ts
 // and lib/reportSections.ts re-export these for backward compatibility.
 
+import { isRunOfTwoExercise, isRunOfTwoKey, type RepConditions } from "@/lib/runOfTwo";
+
 export type ReportSessionRow = {
   id: string;
   session_date: string | null;
@@ -17,6 +19,8 @@ export type ReportSessionRow = {
   lr_starting_leg?: "left" | "right" | null;
   /** Phase D-C: when true, swap metrics.side left↔right for this session at read time. */
   lr_side_swap?: boolean;
+  /** Run of 2: staff choice of kit per rep (see lib/runOfTwo.ts). */
+  rep_conditions?: RepConditions | null;
 };
 
 export type ReportMetricRow = {
@@ -305,6 +309,7 @@ export function sessionDisplayName(
     const sprint = sprintM ? `${sprintM} m sprint` : "Sprint";
     const plain = names.map((raw) => {
       const n = raw.toLowerCase();
+      if (isRunOfTwoExercise(raw) && rows?.some((r) => isRunOfTwoKey(r.key))) return "Run of 2";
       if (n.includes("5-10-5")) return "5-10-5";
       if (n.includes("5-0-5")) return "5-0-5";
       if (n.includes("10m acceleration")) return "10 m acceleration";
