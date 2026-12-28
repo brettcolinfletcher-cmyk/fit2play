@@ -721,7 +721,7 @@ export async function runMotion1080Sync(
       // athlete with the same name has no 1080 id, claim that record.
       const { data: existing } = await supabase
         .from("athletes")
-        .select("id")
+        .select("id, first_name, last_name")
         .eq("motion1080_external_id", extId)
         .maybeSingle();
       if (!existing && first_name) {
@@ -748,6 +748,13 @@ export async function runMotion1080Sync(
       // Existing athletes keep their Fit2Play name (corrected spelling); the
       // 1080 name is only used when the athlete is first created.
       if (existing) {
+        // Our spelling is kept, but a profile renamed to a different person in 1080
+        // would send that person's tests to the wrong athlete. Flag it (ids only).
+        const ours = existing as { id: string; first_name: string | null; last_name: string | null };
+        const same = (x: string | null, y: string) => (x ?? "").trim().toLowerCase() === y.trim().toLowerCase();
+        if (nameStr && !same(ours.first_name, first_name) && !same(ours.last_name, last_name)) {
+          console.warn(`[1080 sync] profile ${extId} now has a different name in 1080 than athlete ${ours.id}`);
+        }
         await fillHeightIfEmpty((existing as { id: string }).id);
         await fillWeightIfEmpty();
         continue;
@@ -859,6 +866,17 @@ export async function runMotion1080Sync(
       .select("id, sync_dedupe_key, test_sub_type, session_date, exercise_names")
       .eq("source", "1080")
       .not("sync_dedupe_key", "is", null);
+    // Sessions staff moved to another athlete (wrong player picked on the device).
+    const { data: lockedRows, error: lockErr } = await supabase
+      .from("sessions")
+      .select("sync_dedupe_key, athlete_id")
+      .eq("source", "1080")
+      .eq("athlete_locked", true);
+    // Without this list a moved session would be handed back to the wrong player.
+    if (lockErr) throw new Error(`locked sessions: ${lockErr.message}`);
+    const lockedAthlete = new Map(
+      (lockedRows ?? []).map((r) => [String(r.sync_dedupe_key), String(r.athlete_id)])
+    );
     // Sessions with a shuttle set saved before run of 2 existed get pulled once more.
     const { data: ro2Rows, error: ro2Err } = await fetchAllRows<{ session_id: string }>((from, to) =>
       supabase.from("metrics").select("session_id").eq("key", RO2_STARTED_AT).order("id").range(from, to)
@@ -908,6 +926,7 @@ export async function runMotion1080Sync(
 
       const sessionDate = tsToDate(s.timestamp);
       const syncDedupeKey = `1080:${wid}`;
+      internalAthleteId = lockedAthlete.get(syncDedupeKey) ?? internalAthleteId;
 
       // ── 3a. Upsert session ────────────────────────────────────────────────
       const { data: sess, error: sErr } = await supabase
