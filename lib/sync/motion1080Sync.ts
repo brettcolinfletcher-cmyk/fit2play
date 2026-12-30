@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { insertSyncLog } from "./syncLog";
 import { syncExternalTeams, type ExternalMembership } from "./externalTeams";
 import { fetchAllRows } from "@/lib/fetchAllRows";
-import { isRunOfTwoExercise, RO2_STARTED_AT, runOfTwoLegs, runOfTwoMetrics, type RunOfTwoLeg } from "@/lib/runOfTwo";
+import { isRunOfTwoExercise, RO2_VERSION, RO2_VERSION_KEY, runOfTwoLegs, runOfTwoMetrics, type RunOfTwoLeg } from "@/lib/runOfTwo";
 
 const MOTION_BASE = "https://publicapi.1080motion.com";
 const MAX_TIME_SERIES_SAMPLES = 2000;
@@ -877,9 +877,16 @@ export async function runMotion1080Sync(
     const lockedAthlete = new Map(
       (lockedRows ?? []).map((r) => [String(r.sync_dedupe_key), String(r.athlete_id)])
     );
-    // Sessions with a shuttle set saved before run of 2 existed get pulled once more.
+    // Shuttle sessions saved before run of 2 existed, or with an older version of
+    // its calculations, get pulled once more.
     const { data: ro2Rows, error: ro2Err } = await fetchAllRows<{ session_id: string }>((from, to) =>
-      supabase.from("metrics").select("session_id").eq("key", RO2_STARTED_AT).order("id").range(from, to)
+      supabase
+        .from("metrics")
+        .select("session_id")
+        .eq("key", RO2_VERSION_KEY)
+        .gte("value", RO2_VERSION)
+        .order("id")
+        .range(from, to)
     );
     const ro2Done = new Set(ro2Rows.map((r) => String(r.session_id)));
     const needsRunOfTwo = (r: { id: unknown; exercise_names: unknown }) =>

@@ -183,12 +183,12 @@ export default function RunOfTwoSection({
             </tr>
           </thead>
           <tbody>
-            {RO2_METRICS.map((m) => {
+            {RO2_METRICS.map((m, row) => {
               const none = bestRunOfTwo(day, m, "no_pads");
               const pads = bestRunOfTwo(day, m, "pads");
               const diff = none != null && pads != null ? pads - none : null;
               return (
-                <Fragment key={m.key}>
+                <Fragment key={`${row}-${m.key}`}>
                 {m.group ? (
                   <tr>
                     <th
@@ -233,8 +233,10 @@ export default function RunOfTwoSection({
         </table>
         <p className="mt-4 text-xs text-slate-500">
           Left and right compare the two turning directions, not one leg in isolation: both legs work in every run.
-          Force and power are worked out from speed and body weight. With one run per side, treat a force or power gap
-          under about 20% as normal variation.
+          Force and power are worked out from speed and body weight. With one run per side, treat a left/right gap as
+          normal variation when it is under about 10% for the 5 m in and 5 m out averages, or under about 20% for peak
+          forces and the deceleration numbers. A shorter deceleration time only means better braking when the top speed
+          is similar.
         </p>
       </div>
 

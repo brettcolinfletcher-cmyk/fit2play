@@ -16,6 +16,13 @@ export const RO2_TITLE = "Run of 2 (cricket)";
 /** Session start (epoch seconds) on every run-of-2 rep. Orders reps within a day. */
 export const RO2_STARTED_AT = "ro2_started_at";
 
+/**
+ * Which version of the calculations below a rep was saved with. Raise it when a
+ * metric is added or changed: the next sync then re-pulls older run-of-2 sessions once.
+ */
+export const RO2_VERSION_KEY = "ro2_version";
+export const RO2_VERSION = 2;
+
 /** Kit read from 1080 (exercise name or run comment): 1 = without pads, 2 = with pads. */
 export const RO2_KIT = "ro2_kit";
 
@@ -38,6 +45,11 @@ export function kitFromText(text: unknown): Kit | null {
 
 export function isRunOfTwoKey(key: string): boolean {
   return key.startsWith("ro2_");
+}
+
+/** Bookkeeping rows, not results: never shown. */
+export function isRunOfTwoMarker(key: string): boolean {
+  return key === RO2_STARTED_AT || key === RO2_KIT || key === RO2_VERSION_KEY;
 }
 
 // ─── Sync: 1080 rep -> metrics ───────────────────────────────────────────────
@@ -74,27 +86,27 @@ const TURN_METRES = 5;
 /**
  * Seconds of smoothing on speed. Chosen on 69 repeat 5-10-5 reps (Dec 2026): with
  * 0.4 s, average braking force repeats within about 7% rep to rep, against 13%
- * with 0.2 s. Peaks stay noisy whatever the smoothing, so only averages are used.
+ * with 0.2 s.
  */
 const SMOOTH_S = 0.4;
-/** A phase runs between a standstill (or the turn) and this share of peak speed. */
+/** The start phase ends at this share of top speed. */
 const PHASE_SHARE = 0.9;
 
 export type PhaseOutput = { force: number; power: number };
 
 /**
- * The player's own average horizontal force (N/kg) and power (W/kg) while speeding
- * up and while braking, for one length. Worked out from speed change and body
- * mass, because 1080's force and power are only the cable's pull (about 3 kg here).
+ * The player's own average horizontal force (N/kg) and power (W/kg) from the
+ * start up to 90% of top speed. Worked out from speed change and body mass,
+ * because 1080's force and power are only the cable's pull (about 3 kg here).
  * The cable is then added or taken off: running away from the machine it
  * resists speeding up and helps braking; running back it does the opposite.
  * Air resistance is ignored. Null when there aren't usable samples.
  */
-export function phaseOutputs(
+export function startOutput(
   samples: RunOfTwoSample[],
   massKg: number,
   towardsMachine: boolean
-): { accel: PhaseOutput; brake: PhaseOutput } | null {
+): PhaseOutput | null {
   const n = samples.length;
   if (n < 20 || !(massKg > 0)) return null;
   const t = samples.map((s) => s.t);
@@ -122,29 +134,13 @@ export function phaseOutputs(
 
   const cut = Math.max(...v) * PHASE_SHARE;
   const up = v.findIndex((s) => s >= cut);
-  let down = n - 1;
-  while (down > 0 && v[down]! < cut) down--;
   const upT = t[up]! - t[0]!;
-  const downT = t[n - 1]! - t[down]!;
-  if (!(upT > 0) || !(downT > 0)) return null;
+  if (!(upT > 0)) return null;
 
-  const cable = (from: number, to: number) => {
-    const f = samples.slice(from, to + 1).map((s) => s.force ?? 0);
-    return f.reduce((a, b) => a + b, 0) / f.length / massKg;
-  };
-  const away = towardsMachine ? -1 : 1;
-  const cUp = away * cable(0, up);
-  const cDown = away * cable(down, n - 1);
+  const pull = samples.slice(0, up + 1).reduce((sum0, x) => sum0 + (x.force ?? 0), 0) / (up + 1) / massKg;
+  const cable = towardsMachine ? -pull : pull;
   const v1 = v[up]!;
-  const v2 = v[down]!;
-  const vEnd = v[n - 1]!;
-  return {
-    accel: { force: v1 / upT + cUp, power: (v1 * v1) / 2 / upT + (cUp * d[up]!) / upT },
-    brake: {
-      force: (v2 - vEnd) / downT - cDown,
-      power: (v2 * v2 - vEnd * vEnd) / 2 / downT - (cDown * (d[n - 1]! - d[down]!)) / downT,
-    },
-  };
+  return { force: v1 / upT + cable, power: (v1 * v1) / 2 / upT + (cable * d[up]!) / upT };
 }
 
 function posNum(v: unknown): number | null {
@@ -256,6 +252,69 @@ export function runOfTwoCurve(legs: RunOfTwoLeg[], massKg: number | null): RunOf
   });
 }
 
+/** Averages over the last 5 m into the turn and the first 5 m out of it. */
+export type TurnWindows = {
+  inSpeed: number; // m/s, fastest in the window
+  outSpeed: number;
+  inForce: number | null; // N/kg, both as positive numbers
+  outForce: number | null;
+  inPower: number | null; // W/kg
+  outPower: number | null;
+  /** Average force across both, weighted by time. */
+  force: number | null;
+};
+
+/**
+ * Read off the joined curve, so speed really does pass through zero at the turn.
+ * Fixed distances also make these steadier than a phase that starts at top speed:
+ * left and right differed by about 3% across the WA squad (Dec 2026), against 7%.
+ * No peak force here: force peaks once, in the turn itself, so both windows would
+ * report that same instant. Phase peaks come from 1080's max decel / accel instead.
+ */
+export function turnWindows(legs: RunOfTwoLeg[], massKg: number | null): TurnWindows | null {
+  const curve = runOfTwoCurve(legs, massKg);
+  const reach = legs[0]?.d.at(-1) ?? 0;
+  const turnAt = (legs[0]?.t.length ?? 0) - 1;
+  const total = curve.at(-1)?.distance ?? 0;
+  if (curve.length === 0 || reach < TURN_METRES || total - reach < TURN_METRES) return null;
+  const into = curve.filter((p, i) => i <= turnAt && p.distance >= reach - TURN_METRES);
+  // The turn sample belongs to both: the push that stops the player is the same
+  // push that sends them back, so for the way out its direction is flipped.
+  const atTurn = curve[turnAt]!;
+  const out = [
+    { ...atTurn, force: atTurn.force == null ? null : -atTurn.force, power: atTurn.power == null ? null : -atTurn.power },
+    ...curve.filter((p, i) => i > turnAt && p.distance <= reach + TURN_METRES),
+  ];
+  if (into.length < 5 || out.length < 5) return null;
+
+  const span = (w: RunOfTwoCurvePoint[]) => w.at(-1)!.t - w[0]!.t;
+  const mean = (w: RunOfTwoCurvePoint[], key: "force" | "power"): number | null => {
+    let area = 0;
+    for (let i = 1; i < w.length; i++) {
+      const a = w[i - 1]![key];
+      const b = w[i]![key];
+      if (a == null || b == null) return null;
+      area += ((a + b) / 2) * (w[i]!.t - w[i - 1]!.t);
+    }
+    return area / span(w);
+  };
+  const flip = (v: number | null) => (v == null ? null : -v);
+  const inForce = flip(mean(into, "force"));
+  const outForce = mean(out, "force");
+  return {
+    inSpeed: Math.max(...into.map((p) => p.speed)) / 3.6,
+    outSpeed: Math.max(...out.map((p) => p.speed)) / 3.6,
+    inForce,
+    outForce,
+    inPower: flip(mean(into, "power")),
+    outPower: mean(out, "power"),
+    force:
+      inForce == null || outForce == null
+        ? null
+        : (inForce * span(into) + outForce * span(out)) / (span(into) + span(out)),
+  };
+}
+
 export type CurveMetric = "speed" | "acceleration" | "force" | "power";
 
 /** Puts several curves on one shared axis (distance or time) so they can be drawn together. */
@@ -311,7 +370,10 @@ export function runOfTwoMetrics(
 ): RunOfTwoMetric[] {
   const legs = mainLegs(motions);
 
-  const out: RunOfTwoMetric[] = [{ key: RO2_STARTED_AT, value: startedAtSec, unit: null }];
+  const out: RunOfTwoMetric[] = [
+    { key: RO2_STARTED_AT, value: startedAtSec, unit: null },
+    { key: RO2_VERSION_KEY, value: RO2_VERSION, unit: null },
+  ];
   if (legs.length === 0 || legs.length > 2) return out;
   const kit = labels.map(kitFromText).find((k) => k != null);
   if (kit) out.push({ key: RO2_KIT, value: kit === "pads" ? 2 : 1, unit: null });
@@ -356,18 +418,45 @@ export function runOfTwoMetrics(
 
     // Force and power need body mass and which way each length ran.
     if (massKg && typeof a.isEccentric === "boolean") {
-      const p1 = phaseOutputs(run1, massKg, a.isEccentric);
-      push("ro2_start_force", posNum(p1?.accel.force), "N/kg");
-      push("ro2_start_power", posNum(p1?.accel.power), "W/kg");
-      push("ro2_brake_force", posNum(p1?.brake.force), "N/kg");
-      push("ro2_brake_power", posNum(p1?.brake.power), "W/kg");
+      const p = startOutput(run1, massKg, a.isEccentric);
+      push("ro2_start_force", posNum(p?.force), "N/kg");
+      push("ro2_start_power", posNum(p?.power), "W/kg");
     }
-    if (massKg && b && typeof b.isEccentric === "boolean") {
-      const p2 = phaseOutputs(run2, massKg, b.isEccentric);
-      push("ro2_out_force", posNum(p2?.accel.force), "N/kg");
-      push("ro2_out_power", posNum(p2?.accel.power), "W/kg");
+
+    const curveLegs = runOfTwoLegs(motions, readSamples);
+    const turn = curveLegs ? turnWindows(curveLegs, massKg ?? null) : null;
+    push("ro2_in_peak_speed", posNum(turn?.inSpeed), "m/s");
+    push("ro2_out_peak_speed", posNum(turn?.outSpeed), "m/s");
+    push("ro2_in_avg_force", posNum(turn?.inForce), "N/kg");
+    push("ro2_out_avg_force", posNum(turn?.outForce), "N/kg");
+    push("ro2_cod_avg_force", posNum(turn?.force), "N/kg");
+    push("ro2_in_avg_power", posNum(turn?.inPower), "W/kg");
+    push("ro2_out_avg_power", posNum(turn?.outPower), "W/kg");
+
+    // Peaks, and the average over the whole slow-down, start from 1080's own max
+    // decel, max accel, top speed and decel time, so they line up with its screen.
+    if (massKg && curveLegs) {
+      /** Cable pull per kg within 5 m of the turn: plus = resists the player speeding up. */
+      const cable = (leg: RunOfTwoLeg, near: (d: number) => boolean): number | null => {
+        const f = leg.f.filter((_, i) => near(leg.d[i]!));
+        if (leg.toward == null || f.length === 0) return null;
+        return ((leg.toward ? -1 : 1) * f.reduce((x, y) => x + y, 0)) / f.length / massKg;
+      };
+      const [la, lb] = curveLegs as [RunOfTwoLeg, RunOfTwoLeg];
+      const cIn = cable(la, (d) => d >= la.d.at(-1)! - TURN_METRES);
+      const cOut = cable(lb, (d) => d <= TURN_METRES);
+      const maxDecel = stat(a, "decelerationMax");
+      const decelTime = stat(a, "decelerationTime");
+      const top = posNum(a.topSpeed);
+      const maxAccel = stat(b, "accelerationMax");
+      if (cIn != null) {
+        push("ro2_decel_peak_force", maxDecel == null ? null : posNum(maxDecel - cIn), "N/kg");
+        push("ro2_decel_avg_force", top == null || decelTime == null ? null : posNum(top / decelTime - cIn), "N/kg");
+      }
+      if (cOut != null) push("ro2_out_peak_force", maxAccel == null ? null : posNum(maxAccel + cOut), "N/kg");
     }
   }
+  push("ro2_decel_time", stat(a, "decelerationTime"), "s");
   push("ro2_distance", legs.reduce((n, x) => n + x.dist, 0), "m");
   return out;
 }
@@ -450,6 +539,7 @@ export function runOfTwoDays(
         reps.set(k, rep);
       }
       if (r.key === RO2_STARTED_AT) rep.startedAt = v;
+      else if (r.key === RO2_VERSION_KEY) continue;
       else if (r.key === RO2_KIT) rep.kit ??= v === 2 ? "pads" : "no_pads";
       else rep.values[r.key] = v;
     }
@@ -487,24 +577,35 @@ export type RunOfTwoMetricDef = {
   group?: string;
 };
 
+/** In table order. 1080's max decel falls inside the last 5 m, so its peak force is listed in both places. */
 export const RO2_METRICS: RunOfTwoMetricDef[] = [
   { key: "ro2_time", group: "Times", label: "Total time", unit: "s", digits: 2, better: "low" },
   { key: "ro2_run1_time", label: "First run", unit: "s", digits: 2, better: "low" },
   { key: "ro2_run2_time", label: "Second run", unit: "s", digits: 2, better: "low" },
-  { key: "ro2_0_5m_time", label: "0–5 m", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_0_5m_time", group: "Start", label: "0–5 m", unit: "s", digits: 2, better: "low" },
   { key: "ro2_0_10m_time", label: "0–10 m", unit: "s", digits: 2, better: "low" },
-  { key: "ro2_turn_time", label: "Turn time, 5 m in + 5 m out", unit: "s", digits: 2, better: "low" },
-  { key: "ro2_run1_top_speed", group: "Speed", label: "Max velocity, first run", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
-  { key: "ro2_run2_top_speed", label: "Max velocity, second run (cable assisted)", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
-  { key: "ro2_start_accel", label: "Max acceleration, start", unit: "m/s²", digits: 2, better: "high" },
-  { key: "ro2_turn_decel", label: "Max deceleration, into the turn", unit: "m/s²", digits: 2, better: "high" },
-  { key: "ro2_turn_accel", label: "Max acceleration, out of the turn", unit: "m/s²", digits: 2, better: "high" },
-  { key: "ro2_start_force", group: "Average horizontal force", label: "Accelerating from the start", unit: "N/kg", digits: 1, better: "high" },
-  { key: "ro2_brake_force", label: "Braking into the turn", unit: "N/kg", digits: 1, better: "high" },
-  { key: "ro2_out_force", label: "Accelerating out of the turn", unit: "N/kg", digits: 1, better: "high" },
-  { key: "ro2_start_power", group: "Average horizontal power", label: "Accelerating from the start", unit: "W/kg", digits: 1, better: "high" },
-  { key: "ro2_brake_power", label: "Braking into the turn", unit: "W/kg", digits: 1, better: "high" },
-  { key: "ro2_out_power", label: "Accelerating out of the turn", unit: "W/kg", digits: 1, better: "high" },
+  { key: "ro2_run1_top_speed", label: "Max velocity, first run", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
+  { key: "ro2_start_accel", label: "Max acceleration", unit: "m/s²", digits: 2, better: "high" },
+  { key: "ro2_start_force", label: "Average force", unit: "N/kg", digits: 1, better: "high" },
+  { key: "ro2_start_power", label: "Average power", unit: "W/kg", digits: 1, better: "high" },
+  { key: "ro2_decel_time", group: "Deceleration: top speed to the turn", label: "Deceleration time", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_turn_decel", label: "Max deceleration", unit: "m/s²", digits: 2, better: "high" },
+  { key: "ro2_decel_peak_force", label: "Peak force", unit: "N/kg", digits: 1, better: "high" },
+  { key: "ro2_decel_avg_force", label: "Average force", unit: "N/kg", digits: 1, better: "high" },
+  { key: "ro2_turn_in_time", group: "Change of direction: 5 m in", label: "Time", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_in_peak_speed", label: "Peak velocity", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
+  { key: "ro2_decel_peak_force", label: "Peak deceleration force", unit: "N/kg", digits: 1, better: "high" },
+  { key: "ro2_in_avg_force", label: "Average deceleration force", unit: "N/kg", digits: 1, better: "high" },
+  { key: "ro2_in_avg_power", label: "Average power", unit: "W/kg", digits: 1, better: "high" },
+  { key: "ro2_turn_out_time", group: "Change of direction: 5 m out", label: "Time", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_out_peak_speed", label: "Peak velocity (cable assisted)", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
+  { key: "ro2_out_peak_force", label: "Peak acceleration force", unit: "N/kg", digits: 1, better: "high" },
+  { key: "ro2_out_avg_force", label: "Average acceleration force", unit: "N/kg", digits: 1, better: "high" },
+  { key: "ro2_out_avg_power", label: "Average power", unit: "W/kg", digits: 1, better: "high" },
+  { key: "ro2_turn_time", group: "Change of direction: combined, 5 m in + 5 m out", label: "Turn time", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_cod_avg_force", label: "Average force", unit: "N/kg", digits: 1, better: "high" },
+  { key: "ro2_run2_top_speed", group: "Second run", label: "Max velocity (cable assisted)", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
+  { key: "ro2_turn_accel", label: "Max acceleration", unit: "m/s²", digits: 2, better: "high" },
 ];
 
 /** Best value on the day for a kit (and side, when given), in display units. */

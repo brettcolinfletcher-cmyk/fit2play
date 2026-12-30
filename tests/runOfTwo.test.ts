@@ -7,7 +7,7 @@ import {
   bestRunOfTwo,
   isRunOfTwoExercise,
   kitFromText,
-  phaseOutputs,
+  startOutput,
   RO2_METRICS,
   runOfTwoCurve,
   runOfTwoDays,
@@ -15,6 +15,7 @@ import {
   runOfTwoMetrics,
   sideGap,
   timeToDistance,
+  turnWindows,
   type RepConditions,
 } from "@/lib/runOfTwo";
 
@@ -130,22 +131,20 @@ describe("run of 2: force and power by phase", () => {
   };
   const near = (got: number, want: number, pct = 8) => expect(Math.abs(got / want - 1) * 100).toBeLessThan(pct);
 
-  it("recovers a known acceleration and braking rate", () => {
-    const p = phaseOutputs(rep(3, 5, 6, 0), 70, false)!;
-    near(p.accel.force, 3);
-    near(p.brake.force, 5);
+  it("recovers a known acceleration", () => {
+    near(startOutput(rep(3, 5, 6, 0), 70, false)!.force, 3);
   });
   it("corrects for the cable, which works opposite ways out and back", () => {
-    const out = phaseOutputs(rep(3, 5, 6, 35), 70, false)!; // 0.5 N/kg
-    const back = phaseOutputs(rep(3, 5, 6, 35, -1), 70, true)!;
-    expect(out.accel.force - back.accel.force).toBeCloseTo(1);
-    expect(back.brake.force - out.brake.force).toBeCloseTo(1);
+    const out = startOutput(rep(3, 5, 6, 35), 70, false)!; // 0.5 N/kg
+    const back = startOutput(rep(3, 5, 6, 35, -1), 70, true)!;
+    expect(out.force - back.force).toBeCloseTo(1);
   });
   it("needs samples and a body weight", () => {
-    expect(phaseOutputs([], 70, false)).toBeNull();
-    expect(phaseOutputs(rep(3, 5, 6, 0), 0, false)).toBeNull();
+    expect(startOutput([], 70, false)).toBeNull();
+    expect(startOutput(rep(3, 5, 6, 0), 0, false)).toBeNull();
     const m = asMap(runOfTwoMetrics([leg(17, 3), leg(17, 3)], 1, [], () => rep(3, 5, 6, 0), null));
-    expect(m.ro2_brake_force).toBeUndefined();
+    expect(m.ro2_start_force).toBeUndefined();
+    expect(m.ro2_in_avg_force).toBeUndefined();
   });
 });
 
@@ -190,6 +189,24 @@ describe("run of 2: graphs", () => {
     expect(rows[100]!.a).toBeCloseTo(rows[100]!.b!);
     expect(rows[300]!.b).toBeNull();
     expect(rows[300]!.a).not.toBeNull();
+  });
+  it("averages the 5 m in and 5 m out separately and together", () => {
+    const w = turnWindows(legs, 70)!;
+    // Last 5 m: 1.4 m at 6 m/s then braking to a stop = 1.43 s. First 5 m out: 3 m/s2 for 1.83 s. Cable helps both by 0.5.
+    expect(w.inForce!).toBeCloseTo(6 / 1.433 - 0.5, 0);
+    expect(w.outForce!).toBeCloseTo(3 - 0.5, 0);
+    expect(w.force!).toBeCloseTo((w.inForce! * 1.433 + w.outForce! * 1.826) / 3.259, 1);
+    expect(w.inSpeed).toBeCloseTo(6, 0);
+    expect(w.outSpeed).toBeCloseTo(5.48, 0);
+    expect(turnWindows(legs, null)!.inForce).toBeNull();
+  });
+  it("deceleration comes from 1080's own numbers, less the cable", () => {
+    const ms = motions.map((m) => ({ ...m, accelDecelStats: { accelerationMax: 5.5, decelerationMax: 7, decelerationTime: 1.5 } }));
+    const m = asMap(runOfTwoMetrics(ms, 1, [], (x) => x.s as { t: number; position: number }[], 70));
+    expect(m.ro2_decel_time).toBe(1.5);
+    expect(m.ro2_decel_peak_force).toBeCloseTo(6.5);
+    expect(m.ro2_decel_avg_force).toBeCloseTo(6 / 1.5 - 0.5);
+    expect(m.ro2_out_peak_force).toBeCloseTo(5);
   });
   it("needs both lengths", () => {
     expect(runOfTwoLegs(motions.slice(0, 1), (m) => m.s as { t: number; position: number }[])).toBeNull();

@@ -67,7 +67,7 @@ import {
 } from "@/lib/athleteReportData";
 import { groupSessionsByDate } from "@/lib/sessionDateGroups";
 import { codTestLabel, rowsOfRepKind, sessionDisplayName } from "@/lib/reportCore";
-import { isRunOfTwoKey, RO2_KIT, RO2_STARTED_AT, type RepCondition, type RepConditions } from "@/lib/runOfTwo";
+import { isRunOfTwoKey, isRunOfTwoMarker, type RepCondition, type RepConditions } from "@/lib/runOfTwo";
 import {
   lrEligibleSessionsForAthlete,
   type LREligibleSession,
@@ -189,11 +189,18 @@ const METRIC_LABELS: Record<string, string> = {
   ro2_turn_decel: "Max Deceleration, Into Turn",
   ro2_turn_accel: "Max Acceleration, Out Of Turn",
   ro2_start_force: "Avg Force Per Kg, Start",
-  ro2_brake_force: "Avg Braking Force Per Kg, Into Turn",
-  ro2_out_force: "Avg Force Per Kg, Out Of Turn",
+  ro2_decel_time: "Deceleration Time",
+  ro2_decel_peak_force: "Peak Deceleration Force Per Kg",
+  ro2_decel_avg_force: "Avg Deceleration Force Per Kg",
+  ro2_in_peak_speed: "Peak Velocity, 5 m In",
+  ro2_in_avg_force: "Avg Force Per Kg, 5 m In",
+  ro2_in_avg_power: "Avg Power Per Kg, 5 m In",
+  ro2_out_peak_speed: "Peak Velocity, 5 m Out",
+  ro2_out_peak_force: "Peak Force Per Kg, 5 m Out",
+  ro2_out_avg_force: "Avg Force Per Kg, 5 m Out",
+  ro2_out_avg_power: "Avg Power Per Kg, 5 m Out",
+  ro2_cod_avg_force: "Avg Force Per Kg, 5 m In + Out",
   ro2_start_power: "Avg Power Per Kg, Start",
-  ro2_brake_power: "Avg Braking Power Per Kg, Into Turn",
-  ro2_out_power: "Avg Power Per Kg, Out Of Turn",
   ro2_distance: "Total Distance",
 };
 
@@ -939,7 +946,7 @@ export default function AthleteDetailPage() {
   );
   const has505 = filteredSessions.some((s) => hasCodReps(s, metricsBySession));
   const hasRunOfTwo = filteredSessions.some((s) =>
-    (metricsBySession.get(s.id) ?? []).some((r) => isRunOfTwoKey(r.key) && r.key !== RO2_STARTED_AT)
+    (metricsBySession.get(s.id) ?? []).some((r) => isRunOfTwoKey(r.key) && !isRunOfTwoMarker(r.key))
   );
   const hasLinearSprint = filteredSessions.some((s) => isLinearSprintSession(s, metricsBySession));
   // The COD protocol actually recorded (5-0-5 vs 5-10-5) varies by athlete/device —
@@ -1248,7 +1255,7 @@ export default function AthleteDetailPage() {
     return (
       <div className="space-y-2">
         {list.map((s) => {
-          const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT && r.key !== RO2_KIT);
+          const rows = (metricsBySession.get(s.id) ?? []).filter((r) => !isRunOfTwoMarker(r.key));
           const open = expanded.has(s.id);
           return (
             <div key={s.id} className="rounded-lg border border-slate-200 bg-white">
@@ -1343,7 +1350,7 @@ export default function AthleteDetailPage() {
   }
 
   function renderTrendSessionSummary(s: SessionRow) {
-    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT && r.key !== RO2_KIT);
+    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => !isRunOfTwoMarker(r.key));
     return (
       <span className="text-slate-600">
         {sessionDisplayName(s, rows)}
@@ -1353,7 +1360,7 @@ export default function AthleteDetailPage() {
   }
 
   function renderTrendSessionDetail(s: SessionRow) {
-    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => r.key !== RO2_STARTED_AT && r.key !== RO2_KIT);
+    const rows = (metricsBySession.get(s.id) ?? []).filter((r) => !isRunOfTwoMarker(r.key));
     if (rows.length === 0) return <p className="text-xs text-slate-400">No metrics.</p>;
     return (
       <table className="w-full text-xs">

@@ -5,6 +5,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -207,6 +208,21 @@ export function RunOfTwoGraphView({ day, rows }: { day: RunOfTwoDay; rows: Serie
                   labelFormatter={(v) => `${Number(v).toFixed(over === "distance" ? 1 : 2)} ${xUnit}`}
                   formatter={(v, name) => [`${(Math.round(Number(v) * 10) / 10 || 0).toFixed(m.digits)} ${m.unit}`, name]}
                 />
+                {over === "distance" && turn != null
+                  ? [
+                      { x1: turn - 5, x2: turn, name: "5 m in" },
+                      { x1: turn, x2: turn + 5, name: "5 m out" },
+                    ].map((z) => (
+                      <ReferenceArea
+                        key={z.name}
+                        x1={Math.round(z.x1 * 10) / 10}
+                        x2={Math.round(z.x2 * 10) / 10}
+                        fill="#94a3b8"
+                        fillOpacity={0.12}
+                        label={{ value: z.name, position: "insideTop", fill: "#64748b", fontSize: 11 }}
+                      />
+                    ))
+                  : null}
                 {metric !== "speed" ? <ReferenceLine y={0} stroke={CHART_REFERENCE_STROKE} /> : null}
                 {turn != null ? (
                   <ReferenceLine
