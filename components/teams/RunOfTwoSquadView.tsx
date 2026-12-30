@@ -36,7 +36,13 @@ import {
 
 /** Everything below the controls on the squad run between wickets page. */
 
-type Props = { players: RunOfTwoPlayer[]; kit: Kit; total: boolean };
+type Props = {
+  players: RunOfTwoPlayer[];
+  kit: Kit;
+  /** The table's own switch sets the same choice as the bar at the top of the page. */
+  onKit: (kit: Kit) => void;
+  total: boolean;
+};
 
 const TONE_BG: Record<string, string> = { good: "#ecfccb", fair: "#fef3c7", poor: "#ffe4e6" };
 const signed = (v: number, digits: number) => {
@@ -291,7 +297,7 @@ const GROUPS: { v: string; label: string; metrics: { m: RunOfTwoMetricDef; label
   return out;
 })();
 
-function SquadResults({ players, kit, total }: Props) {
+function SquadResults({ players, kit, onKit, total }: Props) {
   const [group, setGroup] = useState("key");
   const [show, setShow] = useState<"results" | "change">("results");
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 }>({ col: 0, dir: 1 });
@@ -337,10 +343,17 @@ function SquadResults({ players, kit, total }: Props) {
           : "Best run with pads minus best run without. Click a column to sort."
       }
       right={
-        <Seg
-          value={show}
-          onChange={setShow}
-          options={[{ v: "results", label: "Results" }, { v: "change", label: "Change with pads" }]}
+        <Seg<Kit | "change">
+          value={show === "change" ? "change" : kit}
+          onChange={(v) => {
+            setShow(v === "change" ? "change" : "results");
+            if (v !== "change") onKit(v);
+          }}
+          options={[
+            { v: "no_pads", label: KIT_LABEL.no_pads },
+            { v: "pads", label: KIT_LABEL.pads },
+            { v: "change", label: "Change with pads" },
+          ]}
         />
       }
     >
@@ -494,7 +507,7 @@ function SidesTable({ players }: { players: RunOfTwoPlayer[] }) {
   );
 }
 
-export default function RunOfTwoSquadView({ players, kit, total }: Props) {
+export default function RunOfTwoSquadView({ players, kit, onKit, total }: Props) {
   const findings = useMemo(() => squadFindings(players), [players]);
   return (
     <>
@@ -506,7 +519,7 @@ export default function RunOfTwoSquadView({ players, kit, total }: Props) {
         </ul>
       </Card>
       <Headlines players={players} />
-      <SquadResults players={players} kit={kit} total={total} />
+      <SquadResults players={players} kit={kit} onKit={onKit} total={total} />
       <CompareRuns players={players} kit={kit} />
       <div className="grid gap-x-5 lg:grid-cols-[2fr_3fr]">
         <PadsCost players={players} />

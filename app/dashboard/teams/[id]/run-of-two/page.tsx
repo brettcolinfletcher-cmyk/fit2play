@@ -184,7 +184,7 @@ export default function TeamRunOfTwoPage() {
             ) : null}
             {missed.length ? <p className="mt-3 text-xs text-slate-500">No runs on this day: {missed.join(", ")}.</p> : null}
 
-            <RunOfTwoSquadView players={players} kit={kit} total={size === "total"} />
+            <RunOfTwoSquadView players={players} kit={kit} onKit={setKit} total={size === "total"} />
 
             <label className="mt-6 block text-xs text-slate-500">
               Summary for coaches, added to the top of the squad PDF (optional)
