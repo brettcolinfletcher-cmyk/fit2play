@@ -11,6 +11,7 @@ import {
   RO2_TITLE,
   runOfTwoDays,
   sideGap,
+  totalUnit,
   type Kit,
   type RepCondition,
   type RunOfTwoRep,
@@ -187,6 +188,15 @@ export default function RunOfTwoSection({
               const none = bestRunOfTwo(day, m, "no_pads");
               const pads = bestRunOfTwo(day, m, "pads");
               const diff = none != null && pads != null ? pads - none : null;
+              // Force and power: per kg, with the total for this player underneath.
+              const unit = day.massKg ? totalUnit(m) : null;
+              const total = (v: number | null | undefined, sign = false) =>
+                unit && v != null ? (
+                  <span className="block text-[11px] text-slate-500">
+                    {sign && v > 0 ? "+" : ""}
+                    {Math.round(v * day.massKg!) || 0} {unit}
+                  </span>
+                ) : null;
               return (
                 <Fragment key={`${row}-${m.key}`}>
                 {m.group ? (
@@ -202,7 +212,7 @@ export default function RunOfTwoSection({
                 ) : null}
                 <tr className="border-t border-slate-800">
                   <th scope="row" className="py-2 pr-3 text-left text-xs font-normal text-slate-400">
-                    {m.label} ({m.unit})
+                    {m.label} ({unit ? `${m.unit}, total ${unit} below` : m.unit})
                   </th>
                   {KITS.flatMap((k) => {
                     const [left, right] = SIDES.map((s) => bestRunOfTwo(day, m, k, s));
@@ -211,6 +221,7 @@ export default function RunOfTwoSection({
                       ...[left, right].map((v, i) => (
                         <td key={`${k}-${SIDES[i]}`} className="py-2 text-center font-mono text-slate-100">
                           {fmt(v ?? null, m.digits)}
+                          {total(v)}
                         </td>
                       )),
                       <td key={`${k}-gap`} className="py-2 text-center font-mono text-xs text-slate-400">
@@ -224,6 +235,7 @@ export default function RunOfTwoSection({
                   })}
                   <td className="py-2 text-right font-mono text-slate-300">
                     {diff == null ? "—" : `${diff > 0 ? "+" : ""}${diff.toFixed(m.digits)}`}
+                    {total(diff, true)}
                   </td>
                 </tr>
                 </Fragment>
@@ -233,7 +245,8 @@ export default function RunOfTwoSection({
         </table>
         <p className="mt-4 text-xs text-slate-500">
           Left and right compare the two turning directions, not one leg in isolation: both legs work in every run.
-          Force and power are worked out from speed and body weight. With one run per side, treat a left/right gap as
+          Force and power are worked out from speed and body weight
+          {day.massKg ? ` (${day.massKg.toFixed(1)} kg)` : ""}. With one run per side, treat a left/right gap as
           normal variation when it is under about 10% for the 5 m in and 5 m out averages, or under about 20% for peak
           forces and the deceleration numbers. A shorter deceleration time only means better braking when the top speed
           is similar.

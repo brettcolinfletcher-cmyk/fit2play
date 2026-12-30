@@ -15,6 +15,7 @@ import {
   runOfTwoMetrics,
   sideGap,
   timeToDistance,
+  totalUnit,
   turnWindows,
   type RepConditions,
 } from "@/lib/runOfTwo";
@@ -236,6 +237,24 @@ describe("run of 2: labels typed on the 1080", () => {
       session_id: "a", key: m.key, value: m.value, rep_index: 1, side: "left",
     }));
     expect(runOfTwoDays([s], new Map([["a", rows]]))).toEqual([]);
+  });
+});
+
+describe("run of 2: totals from per kg", () => {
+  it("keeps the body weight used, out of the results", () => {
+    const { s } = session("a", 100, [["left", 3, 3]]);
+    const rows = runOfTwoMetrics([leg(17.7, 3), leg(17.7, 3)], 1, [], undefined, 63.8).map((m) => ({
+      session_id: "a", key: m.key, value: m.value, rep_index: 1, side: "left",
+    }));
+    const day = runOfTwoDays([s], new Map([["a", rows]]))[0]!;
+    expect(day.massKg).toBe(63.8);
+    expect(day.reps[0]!.values.ro2_body_mass).toBeUndefined();
+    expect(runOfTwoDays([s], new Map([["a", rows.filter((r) => r.key !== "ro2_body_mass")]]))[0]!.massKg).toBeNull();
+  });
+  it("only force and power have a total", () => {
+    expect(RO2_METRICS.filter((m) => totalUnit(m)).every((m) => /force|power/i.test(m.label))).toBe(true);
+    expect(totalUnit({ unit: "N/kg" })).toBe("N");
+    expect(totalUnit({ unit: "s" })).toBeNull();
   });
 });
 

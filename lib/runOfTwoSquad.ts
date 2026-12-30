@@ -1,0 +1,461 @@
+import { rankValues, squadTone, worsening, type Tone } from "@/lib/teamReport";
+import {
+  alignCurves,
+  bestRunOfTwo,
+  KIT_LABEL,
+  RO2_METRICS,
+  runOfTwoCurve,
+  type CurveMetric,
+  type Kit,
+  type RunOfTwoCurvePoint,
+  type RunOfTwoDay,
+  type RunOfTwoLeg,
+  type RunOfTwoMetricDef,
+  type RunOfTwoRep,
+} from "@/lib/runOfTwo";
+
+/**
+ * Run between wickets reports: the sums behind the squad page, the squad PDF
+ * and the player PDF, so all three always show the same numbers. No data
+ * access here (that's lib/runOfTwoReportData.ts).
+ */
+
+export type RunOfTwoSeriesRow = {
+  session_id: string;
+  rep_index: number;
+  legs: RunOfTwoLeg[];
+  mass_kg: number | string | null;
+};
+
+export type RunOfTwoPlayer = {
+  athleteId: string;
+  name: string;
+  day: RunOfTwoDay;
+  series: RunOfTwoSeriesRow[];
+};
+
+export const KITS: Kit[] = ["no_pads", "pads"];
+
+export function ro2Metric(key: string): RunOfTwoMetricDef {
+  return RO2_METRICS.find((m) => m.key === key)!;
+}
+
+/** The four numbers that show where a run of 2 is won or lost. */
+export const RO2_HEADLINES: { key: string; label: string }[] = [
+  { key: "ro2_time", label: "Total time" },
+  { key: "ro2_0_10m_time", label: "0–10 m" },
+  { key: "ro2_turn_time", label: "Turn time" },
+  { key: "ro2_run1_top_speed", label: "Max velocity, first run" },
+];
+
+/** Short table columns, in running order. The full list is RO2_METRICS. */
+export const RO2_COLUMNS: { key: string; label: string }[] = [
+  { key: "ro2_time", label: "Total" },
+  { key: "ro2_0_10m_time", label: "0–10 m" },
+  { key: "ro2_run1_top_speed", label: "Max velocity" },
+  { key: "ro2_turn_in_time", label: "5 m in" },
+  { key: "ro2_decel_peak_force", label: "Peak decel force" },
+  { key: "ro2_in_avg_force", label: "Avg decel force" },
+  { key: "ro2_turn_out_time", label: "5 m out" },
+  { key: "ro2_out_peak_force", label: "Peak accel force" },
+  { key: "ro2_out_avg_force", label: "Avg accel force" },
+];
+
+const mean = (v: number[]): number | null => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
+
+/** A player's best for a metric; force and power as totals (N, W) when asked and body weight is known. */
+export function playerValue(p: RunOfTwoPlayer, m: RunOfTwoMetricDef, kit: Kit, total = false): number | null {
+  const v = bestRunOfTwo(p.day, m, kit);
+  if (v == null || !total || !/\/kg$/.test(m.unit)) return v;
+  return p.day.massKg ? v * p.day.massKg : null;
+}
+
+export function valueUnit(m: RunOfTwoMetricDef, total: boolean): { unit: string; digits: number } {
+  return total && /\/kg$/.test(m.unit) ? { unit: m.unit.replace("/kg", ""), digits: 0 } : { unit: m.unit, digits: m.digits };
+}
+
+export type SquadColumn = {
+  metric: RunOfTwoMetricDef;
+  average: number | null;
+  cells: Map<string, { value: number; rank: number; tone: Tone }>;
+};
+
+/** Values, ranks, squad thirds and the average for one metric. */
+export function squadColumn(players: RunOfTwoPlayer[], metric: RunOfTwoMetricDef, kit: Kit, total = false): SquadColumn {
+  const entries = players.flatMap((p) => {
+    const value = playerValue(p, metric, kit, total);
+    return value == null ? [] : [{ id: p.athleteId, value }];
+  });
+  // Ranked on what is shown, so two players on 2.41 s tie.
+  const digits = valueUnit(metric, total).digits;
+  const ranks = rankValues(entries.map((e) => ({ id: e.id, value: Number(e.value.toFixed(digits)) })), metric.better === "low");
+  return {
+    metric,
+    average: mean(entries.map((e) => e.value)),
+    cells: new Map(
+      entries.map((e) => {
+        const rank = ranks.get(e.id)!;
+        return [e.id, { value: e.value, rank, tone: squadTone(rank, entries.length) }];
+      })
+    ),
+  };
+}
+
+export type PadsChange = {
+  metric: RunOfTwoMetricDef;
+  /** Players with a run in both kits: only they are counted. */
+  n: number;
+  without: number;
+  with: number;
+  diff: number;
+  /** Plus = worse with pads, whichever way the metric runs. */
+  worsePct: number;
+  worseCount: number;
+};
+
+export function padsChange(players: RunOfTwoPlayer[], metric: RunOfTwoMetricDef): PadsChange | null {
+  const pairs = players.flatMap((p) => {
+    const a = playerValue(p, metric, "no_pads");
+    const b = playerValue(p, metric, "pads");
+    return a == null || b == null ? [] : [{ a, b, worse: worsening(b, a, metric.better === "low") ?? 0 }];
+  });
+  if (pairs.length === 0) return null;
+  const without = mean(pairs.map((x) => x.a))!;
+  const withPads = mean(pairs.map((x) => x.b))!;
+  return {
+    metric,
+    n: pairs.length,
+    without,
+    with: withPads,
+    diff: withPads - without,
+    worsePct: worsening(withPads, without, metric.better === "low") ?? 0,
+    worseCount: pairs.filter((x) => x.worse > 0).length,
+  };
+}
+
+/** Parts of the run the pads can cost, in running order. Fixed distances, so bat reach doesn't matter. */
+export const PADS_PARTS: { key: string; label: string }[] = [
+  { key: "ro2_0_10m_time", label: "0–10 m time" },
+  { key: "ro2_run1_top_speed", label: "Max velocity, first run" },
+  { key: "ro2_turn_in_time", label: "5 m in: time" },
+  { key: "ro2_in_avg_force", label: "5 m in: average force" },
+  { key: "ro2_turn_out_time", label: "5 m out: time" },
+  { key: "ro2_out_avg_force", label: "5 m out: average force" },
+];
+
+/** Metres covered over the run, averaged per kit. With the bat, players turn earlier. */
+export function averageDistance(players: RunOfTwoPlayer[], kit: Kit): number | null {
+  return mean(
+    players.flatMap((p) => {
+      const d = mean(
+        p.day.reps.filter((r) => !r.excluded && r.kit === kit).flatMap((r) => (r.values.ro2_distance ? [r.values.ro2_distance] : []))
+      );
+      return d == null ? [] : [d];
+    })
+  );
+}
+
+// ─── Left vs right ───────────────────────────────────────────────────────────
+
+/**
+ * Metrics worth comparing side to side, and the average gap (%, across both
+ * kits) a player needs before it's more than run-to-run variation.
+ *
+ * From 15 WA Cricket players, 28 Dec 2026: how far each player's gap without
+ * pads disagreed with her gap with pads gives the variation in one gap, and
+ * these are the 95% limits for the average of two.
+ */
+export const SIDE_GAP_METRICS: { key: string; label: string; limit: number }[] = [
+  { key: "ro2_time", label: "Total time", limit: 3 },
+  { key: "ro2_0_10m_time", label: "0–10 m", limit: 4 },
+  { key: "ro2_turn_in_time", label: "5 m in time", limit: 6 },
+  { key: "ro2_in_avg_force", label: "Avg decel force", limit: 6 },
+  { key: "ro2_turn_out_time", label: "5 m out time", limit: 2.5 },
+  { key: "ro2_out_avg_force", label: "Avg accel force", limit: 5 },
+];
+
+export type SideResult = {
+  /** Average gap across the kits, as a share of the better side. Plus = right better, minus = left. */
+  gap: number;
+  /** Same side better in both kits, by more than the limit. */
+  flagged: boolean;
+};
+
+export function sideResult(p: RunOfTwoPlayer, key: string, limit: number): SideResult | null {
+  const m = ro2Metric(key);
+  const gaps = KITS.flatMap((kit) => {
+    const l = bestRunOfTwo(p.day, m, kit, "left");
+    const r = bestRunOfTwo(p.day, m, kit, "right");
+    if (l == null || r == null) return [];
+    const best = m.better === "low" ? Math.min(l, r) : Math.max(l, r);
+    return [((m.better === "low" ? l - r : r - l) / best) * 100];
+  });
+  const gap = mean(gaps);
+  if (gap == null) return null;
+  return { gap, flagged: gaps.length === 2 && gaps[0]! * gaps[1]! > 0 && Math.abs(gap) >= limit };
+}
+
+export const sideText = (r: SideResult | null): string =>
+  r == null ? "–" : Math.abs(r.gap) < 0.05 ? "Even" : `${r.gap > 0 ? "R" : "L"} ${Math.abs(r.gap).toFixed(1)}%`;
+
+// ─── Where each player stands out ────────────────────────────────────────────
+
+const QUALITIES: { key: string; label: string }[] = [
+  { key: "ro2_0_10m_time", label: "Start (0–10 m)" },
+  { key: "ro2_run1_top_speed", label: "Max velocity" },
+  { key: "ro2_turn_in_time", label: "Into the turn" },
+  { key: "ro2_turn_out_time", label: "Out of the turn" },
+];
+
+const MIN_SQUAD = 6;
+/** Standard deviations from the squad average before a part counts as a strength or a gap. */
+const STAND_OUT = 0.5;
+
+export type PlayerProfile = { athleteId: string; name: string; best: string | null; work: string | null };
+
+/** Each player's strongest and weakest part of the run against this squad, averaged over both kits. */
+export function playerProfiles(players: RunOfTwoPlayer[]): PlayerProfile[] {
+  const z = new Map<string, Map<string, number[]>>();
+  for (const q of QUALITIES) {
+    const m = ro2Metric(q.key);
+    for (const kit of KITS) {
+      const vals = players.flatMap((p) => {
+        const v = playerValue(p, m, kit);
+        return v == null ? [] : [{ id: p.athleteId, v }];
+      });
+      if (vals.length < MIN_SQUAD) continue;
+      const avg = mean(vals.map((x) => x.v))!;
+      const sd = Math.sqrt(vals.reduce((n, x) => n + (x.v - avg) ** 2, 0) / (vals.length - 1));
+      if (!(sd > 0)) continue;
+      for (const x of vals) {
+        const byQ = z.get(x.id) ?? new Map<string, number[]>();
+        byQ.set(q.label, [...(byQ.get(q.label) ?? []), ((x.v - avg) / sd) * (m.better === "low" ? -1 : 1)]);
+        z.set(x.id, byQ);
+      }
+    }
+  }
+  return players.map((p) => {
+    const scores = [...(z.get(p.athleteId) ?? [])].map(([label, v]) => ({ label, v: mean(v)! })).sort((a, b) => b.v - a.v);
+    const top = scores[0];
+    const low = scores.at(-1);
+    return {
+      athleteId: p.athleteId,
+      name: p.name,
+      best: top && top.v >= STAND_OUT ? top.label : null,
+      work: low && low.v <= -STAND_OUT ? low.label : null,
+    };
+  });
+}
+
+// ─── Curves ──────────────────────────────────────────────────────────────────
+
+export type PlayerCurve = { points: RunOfTwoCurvePoint[]; turn: number; time: number; rep: RunOfTwoRep };
+
+/** Curve for the fastest run in a kit (and side, when given). Null when no graph was saved. */
+export function fastestCurve(p: Pick<RunOfTwoPlayer, "day" | "series">, kit: Kit, side?: "left" | "right"): PlayerCurve | null {
+  const rowFor = (r: RunOfTwoRep) => p.series.find((s) => s.session_id === r.sessionId && s.rep_index === r.repIndex);
+  const rep = p.day.reps
+    .filter((r) => !r.excluded && r.kit === kit && (side == null || r.side === side) && r.values.ro2_time && rowFor(r))
+    .sort((a, b) => a.values.ro2_time! - b.values.ro2_time!)[0];
+  if (!rep) return null;
+  const row = rowFor(rep)!;
+  const kg = Number(row.mass_kg);
+  const points = runOfTwoCurve(row.legs, Number.isFinite(kg) && kg > 0 ? kg : null);
+  if (points.length === 0) return null;
+  return { points, turn: row.legs[0]!.d.at(-1)!, time: rep.values.ro2_time!, rep };
+}
+
+export type CurveRow = { x: number } & Record<string, number | null>;
+
+/**
+ * Curves on one axis, measured from the turn (minus = on the way there), so
+ * players who turned at slightly different spots still line up.
+ */
+export function turnCentred(curves: Record<string, PlayerCurve | null>, metric: CurveMetric): CurveRow[] {
+  const START = 25; // m, longer than any run between wickets
+  const shifted: Record<string, RunOfTwoCurvePoint[]> = {};
+  for (const [k, c] of Object.entries(curves)) {
+    if (c) shifted[k] = c.points.map((p) => ({ ...p, distance: p.distance - c.turn + START }));
+  }
+  return alignCurves(shifted, metric, "distance")
+    .map((r) => {
+      const at = Number(r.x);
+      const row: CurveRow = { ...r, x: Math.round((at - START) * 10) / 10 };
+      // alignCurves holds the first value before a curve starts; blank it instead.
+      for (const [k, c] of Object.entries(shifted)) if (at < c[0]!.distance - 1e-9) row[k] = null;
+      return row;
+    })
+    .filter((r) => Object.entries(r).some(([k, v]) => k !== "x" && v != null));
+}
+
+/** Average line across players, drawn only where at least 80% of them have data. */
+export function averageCurve(players: RunOfTwoPlayer[], kit: Kit, metric: CurveMetric): { x: number; y: number }[] {
+  const curves = Object.fromEntries(players.map((p) => [p.athleteId, fastestCurve(p, kit)]));
+  const n = Object.values(curves).filter(Boolean).length;
+  if (n === 0) return [];
+  return turnCentred(curves, metric).flatMap((r) => {
+    const v = Object.entries(r).flatMap(([k, y]) => (k !== "x" && y != null ? [y] : []));
+    return v.length >= n * 0.8 ? [{ x: r.x, y: mean(v)! }] : [];
+  });
+}
+
+// ─── Start vs turn chart ─────────────────────────────────────────────────────
+
+/**
+ * Layout for the 0–10 m against turn time chart (page and PDF draw the same
+ * one). Both axes are flipped, so quicker is right and up. Each name takes the
+ * first spot clear of other names and dots: right of its dot, left, then higher
+ * or lower. Null with fewer than three players.
+ */
+export function startTurnLayout(players: RunOfTwoPlayer[], kit: Kit, W: number, H: number) {
+  const pts = players.flatMap((player) => {
+    const x = playerValue(player, ro2Metric("ro2_0_10m_time"), kit);
+    const y = playerValue(player, ro2Metric("ro2_turn_time"), kit);
+    return x == null || y == null ? [] : [{ player, x, y }];
+  });
+  if (pts.length < 3) return null;
+  const pad = { l: 30, r: 8, t: 12, b: 24 };
+  const range = (v: number[]) => {
+    const lo = Math.min(...v);
+    const hi = Math.max(...v);
+    const m = (hi - lo) * 0.1 || 0.05;
+    return [lo - m, hi + m] as const;
+  };
+  const [x0, x1] = range(pts.map((q) => q.x));
+  const [y0, y1] = range(pts.map((q) => q.y));
+  const px = (v: number) => pad.l + ((x1 - v) / (x1 - x0)) * (W - pad.l - pad.r);
+  const py = (v: number) => pad.t + ((v - y0) / (y1 - y0)) * (H - pad.t - pad.b);
+  const ticks = (lo: number, hi: number) => {
+    const out: number[] = [];
+    for (let t = Math.ceil(lo * 10) / 10; t <= hi; t = Math.round((t + 0.1) * 10) / 10) out.push(t);
+    return out;
+  };
+
+  const placed: { x0: number; x1: number; y: number }[] = [];
+  const dots = pts.map((q) => ({ x: px(q.x), y: py(q.y) }));
+  const labels = [...pts]
+    .sort((a, b) => a.y - b.y)
+    .map((q) => {
+      const cx = px(q.x);
+      const cy = py(q.y);
+      const len = q.player.name.length * 4.2;
+      const box = (s: { left: boolean; y: number }) =>
+        s.left ? { x0: cx - 6 - len, x1: cx - 6, y: s.y } : { x0: cx + 6, x1: cx + 6 + len, y: s.y };
+      const spots = [0, 8, -8, 16, -16, 24].flatMap((dy) => [false, true].map((left) => ({ left, y: cy + 2.5 + dy })));
+      const spot =
+        spots.find((s) => {
+          const r = box(s);
+          return (
+            r.x0 >= pad.l &&
+            r.x1 <= W - 2 &&
+            !placed.some((o) => o.x0 < r.x1 && r.x0 < o.x1 && Math.abs(o.y - r.y) < 7.5) &&
+            !dots.some((d) => d.x > r.x0 - 3 && d.x < r.x1 + 3 && Math.abs(d.y - (r.y - 2.5)) < 6 && (d.x !== cx || d.y !== cy))
+          );
+        }) ?? spots[0]!;
+      placed.push(box(spot));
+      return { q: { p: q.player, x: q.x, y: q.y }, left: spot.left, y: spot.y };
+    });
+  return {
+    W,
+    H,
+    pad,
+    px,
+    py,
+    ax: px(mean(pts.map((q) => q.x))!),
+    ay: py(mean(pts.map((q) => q.y))!),
+    xTicks: ticks(x0, x1),
+    yTicks: ticks(y0, y1),
+    labels,
+  };
+}
+
+// ─── Plain-language findings ─────────────────────────────────────────────────
+
+const s2 = (v: number) => `${v.toFixed(2)} s`;
+/** Table label to mid-sentence wording: "Avg decel force" -> "average deceleration force". */
+const lower = (label: string) =>
+  (label.charAt(0).toLowerCase() + label.slice(1)).replace(/^avg/, "average").replace("decel ", "deceleration ").replace("accel ", "acceleration ");
+const join = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+export function squadFindings(players: RunOfTwoPlayer[]): string[] {
+  const out: string[] = [];
+  const time = ro2Metric("ro2_time");
+  const quickest = KITS.flatMap((kit) => {
+    const best = [...squadColumn(players, time, kit).cells].filter(([, c]) => c.rank === 1);
+    if (!best.length) return [];
+    return [{
+      who: join(best.map(([id]) => players.find((p) => p.athleteId === id)!.name)),
+      what: `${KIT_LABEL[kit].toLowerCase()} (${s2(best[0]![1].value)})`,
+    }];
+  });
+  if (quickest.length === 2 && quickest[0]!.who === quickest[1]!.who) {
+    out.push(`Quickest: ${quickest[0]!.who}, both ${quickest[0]!.what} and ${quickest[1]!.what}.`);
+  } else if (quickest.length) {
+    out.push(`Quickest: ${quickest.map((q) => `${q.who} ${q.what}`).join(", ")}.`);
+  }
+
+  const total = padsChange(players, time);
+  if (total) {
+    const dir = total.diff >= 0 ? "added" : "took off";
+    let text = `Pads ${dir} ${s2(Math.abs(total.diff))} on average (${total.without.toFixed(2)} to ${s2(total.with)}). ${total.worseCount} of ${total.n} players were slower.`;
+    const a = averageDistance(players, "no_pads");
+    const b = averageDistance(players, "pads");
+    if (a != null && b != null && a - b >= 0.3) {
+      text += ` The runs with pads were also ${(a - b).toFixed(1)} m shorter, most likely because the bat lets players turn earlier, so the real cost is higher than the total time shows.`;
+    }
+    out.push(text);
+  }
+
+  const parts = PADS_PARTS.flatMap((x) => {
+    const c = padsChange(players, ro2Metric(x.key));
+    return c && !x.key.includes("force") ? [{ label: x.label.replace(": ", " "), pct: c.worsePct }] : [];
+  }).sort((a, b) => b.pct - a.pct);
+  if (parts.length >= 2 && parts[0]!.pct >= 1) {
+    out.push(
+      `The biggest cost of pads is ${lower(parts[0]!.label)} (${parts[0]!.pct.toFixed(0)}% worse). The smallest is ${lower(parts.at(-1)!.label)} (${parts.at(-1)!.pct < 0.5 ? "no real change" : `${parts.at(-1)!.pct.toFixed(0)}%`}).`
+    );
+  }
+
+  const flagged = players
+    .map((p) => ({ name: p.name, n: SIDE_GAP_METRICS.filter((g) => sideResult(p, g.key, g.limit)?.flagged).length }))
+    .filter((x) => x.n >= 2)
+    .sort((a, b) => b.n - a.n);
+  out.push(
+    flagged.length
+      ? `Clearest left/right differences, seen both with and without pads: ${join(flagged.map((x) => `${x.name} (${x.n} of ${SIDE_GAP_METRICS.length} measures)`))}. Retest before acting on them.`
+      : "No player had a left/right difference on more than one measure that held both with and without pads."
+  );
+  return out;
+}
+
+/** The same, for one player. */
+export function playerFindings(p: RunOfTwoPlayer): string[] {
+  const out: string[] = [];
+  const c = padsChange([p], ro2Metric("ro2_time"));
+  if (c) {
+    const same = Math.abs(c.diff) < 0.005;
+    let text = same
+      ? `The best run was the same with and without pads (${s2(c.with)}).`
+      : `The best run was ${s2(Math.abs(c.diff))} ${c.diff > 0 ? "slower" : "quicker"} with pads (${c.without.toFixed(2)} to ${s2(c.with)}).`;
+    const a = averageDistance([p], "no_pads");
+    const b = averageDistance([p], "pads");
+    if (a != null && b != null && a - b >= 0.3) {
+      text += ` The runs with pads were ${(a - b).toFixed(1)} m shorter, most likely because the bat lets the turn happen earlier, so compare the 0–10 m and turn times too.`;
+    }
+    out.push(text);
+  }
+  const parts = PADS_PARTS.flatMap((x) => {
+    const d = padsChange([p], ro2Metric(x.key));
+    return d && !x.key.includes("force") ? [{ label: x.label.replace(": ", " "), pct: d.worsePct }] : [];
+  }).sort((a, b) => b.pct - a.pct);
+  if (parts.length && parts[0]!.pct >= 2) out.push(`The biggest cost of pads is ${lower(parts[0]!.label)} (${parts[0]!.pct.toFixed(0)}% worse).`);
+
+  const sides = SIDE_GAP_METRICS.flatMap((g) => {
+    const r = sideResult(p, g.key, g.limit);
+    return r?.flagged ? [`${lower(g.label)} (${r.gap > 0 ? "right" : "left"} better by ${Math.abs(r.gap).toFixed(1)}%)`] : [];
+  });
+  const bothKits = KITS.every((k) => (["left", "right"] as const).every((s) => bestRunOfTwo(p.day, ro2Metric("ro2_time"), k, s) != null));
+  if (sides.length) out.push(`The same side was better with and without pads for: ${sides.join("; ")}. Retest before acting on it.`);
+  else if (bothKits) out.push("No left/right difference was clear both with and without pads.");
+  return out;
+}

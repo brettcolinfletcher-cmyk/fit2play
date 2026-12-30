@@ -23,6 +23,8 @@ import type { PdfReportCharts } from "@/lib/pdfReportChartData";
 import type { AthleteSnapshot } from "@/lib/athleteSnapshot";
 import type { SummaryCategory } from "@/lib/performanceSummary";
 import type { ReportVisibility } from "@/lib/reportSections";
+import RunOfTwoPdfBlock from "@/components/athletes/pdf/RunOfTwoPdfBlock";
+import type { RunOfTwoPlayer } from "@/lib/runOfTwoSquad";
 import { PDF_CATEGORY_TITLE, PDF_METRIC_COPY, plainTarget, plainValue } from "@/lib/pdfSummaryCopy";
 import { PDF_FONT } from "@/components/athletes/pdf/charts/pdfChartTheme";
 
@@ -738,6 +740,8 @@ export type PdfProps = {
   performanceSummary?: SummaryCategory[] | null;
   /** Report visibility resolver — gates which modality sections render. */
   visibility?: ReportVisibility | null;
+  /** Latest run between wickets day in range; "best" mode only, when ticked in the export. */
+  runOfTwo?: RunOfTwoPlayer | null;
   /** Fit2Play = return-to-sport athletes, Fit2Perform = performance and squad testing. */
   brand?: "fit2play" | "fit2perform";
 };
@@ -876,6 +880,7 @@ export default function AthletePdfDocument({
   rankDials = null,
   performanceSummary = null,
   visibility = null,
+  runOfTwo = null,
   brand = "fit2play",
 }: PdfProps) {
   const brandLogo =
@@ -1164,6 +1169,18 @@ export default function AthletePdfDocument({
               </View>
             ) : null}
           </>
+        ) : null}
+
+        {isBest && runOfTwo && showSection("run_of_two") ? (
+          <View style={styles.modalitySection}>
+            <Text style={styles.sectionBanner} minPresenceAhead={260}>
+              {`RUN BETWEEN WICKETS (${formatPdfDay(runOfTwo.day.date)})`}
+            </Text>
+            <View style={{ marginTop: 5 }}>
+              <RunOfTwoPdfBlock player={runOfTwo} short />
+            </View>
+            {includeNotes ? <SectionCommentBlock comment={sectionComments.run_of_two} /> : null}
+          </View>
         ) : null}
 
         {/* Footer — fixed at the bottom of every page with page numbers. */}

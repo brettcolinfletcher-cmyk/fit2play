@@ -21,7 +21,10 @@ export const RO2_STARTED_AT = "ro2_started_at";
  * metric is added or changed: the next sync then re-pulls older run-of-2 sessions once.
  */
 export const RO2_VERSION_KEY = "ro2_version";
-export const RO2_VERSION = 2;
+export const RO2_VERSION = 3;
+
+/** Body weight (kg) the force and power were worked out with. Turns per kg back into totals. */
+export const RO2_MASS_KEY = "ro2_body_mass";
 
 /** Kit read from 1080 (exercise name or run comment): 1 = without pads, 2 = with pads. */
 export const RO2_KIT = "ro2_kit";
@@ -49,7 +52,7 @@ export function isRunOfTwoKey(key: string): boolean {
 
 /** Bookkeeping rows, not results: never shown. */
 export function isRunOfTwoMarker(key: string): boolean {
-  return key === RO2_STARTED_AT || key === RO2_KIT || key === RO2_VERSION_KEY;
+  return key === RO2_STARTED_AT || key === RO2_KIT || key === RO2_VERSION_KEY || key === RO2_MASS_KEY;
 }
 
 // ─── Sync: 1080 rep -> metrics ───────────────────────────────────────────────
@@ -380,6 +383,7 @@ export function runOfTwoMetrics(
   const push = (key: string, value: number | null, unit: string) => {
     if (value != null) out.push({ key, value, unit });
   };
+  push(RO2_MASS_KEY, posNum(massKg), "kg");
   const stat = (leg: Record<string, unknown> | undefined, key: string) =>
     posNum((leg?.accelDecelStats as Record<string, unknown> | undefined)?.[key]);
 
@@ -485,7 +489,12 @@ export type RunOfTwoRep = {
   values: Record<string, number>;
 };
 
-export type RunOfTwoDay = { date: string; reps: RunOfTwoRep[] };
+export type RunOfTwoDay = {
+  date: string;
+  reps: RunOfTwoRep[];
+  /** Body weight used for the day's force and power. Null on days saved without one. */
+  massKg: number | null;
+};
 
 type SessionLike = {
   id: string;
@@ -513,6 +522,7 @@ export function runOfTwoDays(
   metricsBySession: Map<string, MetricLike[]>
 ): RunOfTwoDay[] {
   const byDate = new Map<string, RunOfTwoRep[]>();
+  const massByDate = new Map<string, number>();
   for (const s of sessions) {
     const date = s.session_date?.slice(0, 10);
     if (!date) continue;
@@ -540,6 +550,7 @@ export function runOfTwoDays(
       }
       if (r.key === RO2_STARTED_AT) rep.startedAt = v;
       else if (r.key === RO2_VERSION_KEY) continue;
+      else if (r.key === RO2_MASS_KEY) massByDate.set(date, v);
       else if (r.key === RO2_KIT) rep.kit ??= v === 2 ? "pads" : "no_pads";
       else rep.values[r.key] = v;
     }
@@ -561,7 +572,7 @@ export function runOfTwoDays(
         if (r.kit == null) r.kit = i < 2 ? "no_pads" : "pads";
       });
     }
-    days.push({ date, reps });
+    days.push({ date, reps, massKg: massByDate.get(date) ?? null });
   }
   return days.sort((a, b) => b.date.localeCompare(a.date));
 }
@@ -607,6 +618,11 @@ export const RO2_METRICS: RunOfTwoMetricDef[] = [
   { key: "ro2_run2_top_speed", group: "Second run", label: "Max velocity (cable assisted)", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
   { key: "ro2_turn_accel", label: "Max acceleration", unit: "m/s²", digits: 2, better: "high" },
 ];
+
+/** Per kg metrics have a total too: N/kg -> N, W/kg -> W. Null for everything else. */
+export function totalUnit(metric: { unit: string }): "N" | "W" | null {
+  return metric.unit === "N/kg" ? "N" : metric.unit === "W/kg" ? "W" : null;
+}
 
 /** Best value on the day for a kit (and side, when given), in display units. */
 export function bestRunOfTwo(

@@ -22,7 +22,10 @@ import {
   pdfFileName,
   type AthleteForPdf,
 } from "@/lib/generateAthletePdf";
+import { generateRunOfTwoPdfBlob, loadRunOfTwoPlayer, runOfTwoFileName } from "@/lib/generateRunOfTwoPdf";
+import { formatChartAxisDate } from "@/lib/reportCore";
 import type { CriteriaResolver, ReportVisibility } from "@/lib/reportSections";
+import { runOfTwoDays } from "@/lib/runOfTwo";
 import { supabase } from "@/lib/supabaseClient";
 
 type Props = {
@@ -57,7 +60,9 @@ export default function PdfExportModal({
 }: Props) {
   const [exportFrom, setExportFrom] = useState<string | null>(null);
   const [exportTo, setExportTo] = useState<string | null>(null);
-  const [mode, setMode] = useState<"best" | "date_comparison">("best");
+  const [mode, setMode] = useState<"best" | "date_comparison" | "run_of_two">("best");
+  const [includeRunOfTwo, setIncludeRunOfTwo] = useState(true);
+  const [runOfTwoDate, setRunOfTwoDate] = useState<string | null>(null);
   const [compareDays, setCompareDays] = useState<string[]>([]);
   const [reference, setReference] = useState<CompareReference>("baseline");
   const [includeSingleDayTests, setIncludeSingleDayTests] = useState(true);
@@ -77,6 +82,8 @@ export default function PdfExportModal({
     setIncludeNotes(false);
     setIncludeTargets(false);
     setIncludeAnthropometry(true);
+    setIncludeRunOfTwo(true);
+    setRunOfTwoDate(null);
     setSummaryComment("");
   }, [open, rangeStart, rangeEnd]);
 
@@ -94,6 +101,12 @@ export default function PdfExportModal({
     () => listTestDays(buildDayIndex(scopeSessions, metricsBySession, scopeHopTests)),
     [scopeSessions, metricsBySession, scopeHopTests]
   );
+
+  const runDays = useMemo(
+    () => (visibility.isSectionVisible("run_of_two") ? runOfTwoDays(scopeSessions, metricsBySession) : []),
+    [scopeSessions, metricsBySession, visibility]
+  );
+  const runDay = runDays.find((d) => d.date === runOfTwoDate) ?? runDays[0] ?? null;
 
   // Default: the last 4 test days in the export range.
   useEffect(() => {
@@ -125,6 +138,10 @@ export default function PdfExportModal({
         return;
       }
     }
+    if (mode === "run_of_two" && !runDay) {
+      setFormError("No run between wickets tests in this date range.");
+      return;
+    }
 
     setBusy(true);
     try {
@@ -138,6 +155,27 @@ export default function PdfExportModal({
       }
 
       const trimmedComment = summaryComment.trim();
+      if (mode === "run_of_two" && runDay) {
+        const blob = await generateRunOfTwoPdfBlob({
+          player: await loadRunOfTwoPlayer(athlete.id, athleteName, runDay),
+          comment: trimmedComment,
+          clinicalNote: includeNotes ? (sectionComments.run_of_two ?? null) : null,
+        });
+        await logPdfReport({
+          athleteId: athlete.id,
+          userId: user.id,
+          rangeStart: runDay.date,
+          rangeEnd: runDay.date,
+          mode,
+          compareDays: [runDay.date],
+          includeNotes,
+          summaryComment: trimmedComment,
+        });
+        downloadBlob(blob, runOfTwoFileName(athleteName, runDay.date));
+        onClose();
+        return;
+      }
+
       const blob = await generateAthletePdfBlob({
         athlete,
         sessions: scopeSessions,
@@ -148,13 +186,14 @@ export default function PdfExportModal({
         rangeEnd: exportTo,
         visibility,
         criteria,
-        mode,
+        mode: mode === "date_comparison" ? "date_comparison" : "best",
         compareDays,
         reference,
         includeSingleDayTests,
         includeNotes,
         includeTargets,
         includeAnthropometry,
+        includeRunOfTwo: includeRunOfTwo && runDays.length > 0,
         summaryComment: trimmedComment,
       });
 
@@ -186,12 +225,15 @@ export default function PdfExportModal({
     exportTo,
     includeAnthropometry,
     includeNotes,
+    includeRunOfTwo,
     includeSingleDayTests,
     includeTargets,
     metricsBySession,
     mode,
     onClose,
     reference,
+    runDay,
+    runDays.length,
     scopeHopTests,
     scopeSessions,
     sectionComments,
@@ -239,7 +281,7 @@ export default function PdfExportModal({
           </div>
 
           <div>
-            <p className="text-xs font-medium text-slate-400">Mode</p>
+            <p className="text-xs font-medium text-slate-400">Report</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -263,6 +305,19 @@ export default function PdfExportModal({
               >
                 Compare test days
               </button>
+              {runDays.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setMode("run_of_two")}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    mode === "run_of_two"
+                      ? "border-lime-400 bg-lime-400/15 text-lime-300"
+                      : "border-slate-700 bg-slate-950 text-slate-500 hover:border-slate-600 hover:text-slate-400"
+                  }`}
+                >
+                  Run between wickets
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -320,6 +375,31 @@ export default function PdfExportModal({
             </div>
           )}
 
+          {mode === "run_of_two" && runDays.length > 1 ? (
+            <label className="block text-xs font-medium text-slate-400">
+              Test day
+              <select value={runDay?.date ?? ""} onChange={(e) => setRunOfTwoDate(e.target.value)} className={inputClass}>
+                {runDays.map((d) => (
+                  <option key={d.date} value={d.date}>
+                    {formatChartAxisDate(d.date)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          {mode === "best" && runDays.length > 0 ? (
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={includeRunOfTwo}
+                onChange={(e) => setIncludeRunOfTwo(e.target.checked)}
+                className="rounded border-slate-600 bg-slate-950 text-lime-500 focus:ring-lime-500/40"
+              />
+              Include run between wickets ({formatChartAxisDate(runDays[0]!.date)})
+            </label>
+          ) : null}
+
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
             <input
               type="checkbox"
@@ -330,25 +410,29 @@ export default function PdfExportModal({
             Include clinical notes
           </label>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={includeTargets}
-              onChange={(e) => setIncludeTargets(e.target.checked)}
-              className="rounded border-slate-600 bg-slate-950 text-lime-500 focus:ring-lime-500/40"
-            />
-            Show targets in the performance summary
-          </label>
+          {mode !== "run_of_two" ? (
+            <>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={includeTargets}
+                  onChange={(e) => setIncludeTargets(e.target.checked)}
+                  className="rounded border-slate-600 bg-slate-950 text-lime-500 focus:ring-lime-500/40"
+                />
+                Show targets in the performance summary
+              </label>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={includeAnthropometry}
-              onChange={(e) => setIncludeAnthropometry(e.target.checked)}
-              className="rounded border-slate-600 bg-slate-950 text-lime-500 focus:ring-lime-500/40"
-            />
-            Show height and weight (anthropometry)
-          </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={includeAnthropometry}
+                  onChange={(e) => setIncludeAnthropometry(e.target.checked)}
+                  className="rounded border-slate-600 bg-slate-950 text-lime-500 focus:ring-lime-500/40"
+                />
+                Show height and weight (anthropometry)
+              </label>
+            </>
+          ) : null}
 
           <div>
             <label className="block text-xs font-medium text-slate-400">Summary comment</label>

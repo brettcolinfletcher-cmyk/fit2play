@@ -27,6 +27,7 @@ import {
   alignCurves,
   KIT_LABEL,
   runOfTwoCurve,
+  totalUnit,
   type CurveMetric,
   type Kit,
   type RunOfTwoDay,
@@ -91,8 +92,14 @@ export function RunOfTwoGraphView({ day, rows }: { day: RunOfTwoDay; rows: Serie
   const [compare, setCompare] = useState<"sides" | "kit">("sides");
   const [kit, setKit] = useState<Kit>("no_pads");
   const [side, setSide] = useState<Side>("left");
+  const [size, setSize] = useState<"perKg" | "total">("perKg");
 
   const byRep = useMemo(() => new Map(rows.map((r) => [`${r.session_id}|${r.rep_index}`, r])), [rows]);
+
+  const base = METRICS.find((x) => x.key === metric)!;
+  const wholeUnit = totalUnit(base);
+  const showTotal = wholeUnit != null && size === "total";
+  const m = showTotal ? { ...base, unit: wholeUnit, digits: 0 } : base;
 
   const lines = useMemo(() => {
     const fastest = (k: Kit, s: Side): RunOfTwoRep | null =>
@@ -105,7 +112,8 @@ export function RunOfTwoGraphView({ day, rows }: { day: RunOfTwoDay; rows: Serie
       const rep = fastest(k, s);
       if (!rep) return [];
       const row = byRep.get(repId(rep))!;
-      const mass = Number(row.mass_kg);
+      const kg = Number(row.mass_kg);
+      const mass = Number.isFinite(kg) && kg > 0 ? kg : null;
       return [{
         key: `${k}_${s}`,
         name: compare === "sides" ? (s === "left" ? "Left" : "Right") : KIT_LABEL[k],
@@ -113,16 +121,19 @@ export function RunOfTwoGraphView({ day, rows }: { day: RunOfTwoDay; rows: Serie
         color: s === "left" ? CHART_BLUE : CHART_LIME,
         dash: k === "pads" ? "7 5" : undefined,
         turn: { distance: row.legs[0]!.d.at(-1) ?? 0, t: row.legs[0]!.t.at(-1) ?? 0 },
-        curve: runOfTwoCurve(row.legs, Number.isFinite(mass) && mass > 0 ? mass : null),
+        curve: runOfTwoCurve(row.legs, mass).map((p) =>
+          showTotal && mass
+            ? { ...p, force: p.force == null ? null : p.force * mass, power: p.power == null ? null : p.power * mass }
+            : p
+        ),
       }];
     });
-  }, [byRep, compare, day, kit, side]);
+  }, [byRep, compare, day, kit, side, showTotal]);
 
   const data = useMemo(
     () => alignCurves(Object.fromEntries(lines.map((l) => [l.key, l.curve])), metric, over),
     [lines, metric, over]
   );
-  const m = METRICS.find((x) => x.key === metric)!;
   const xUnit = over === "distance" ? "m" : "s";
   const turn = lines.length ? lines.reduce((n, l) => n + l.turn[over], 0) / lines.length : null;
   const hasValues = data.some((d) => lines.some((l) => d[l.key] != null));
@@ -137,6 +148,14 @@ export function RunOfTwoGraphView({ day, rows }: { day: RunOfTwoDay; rows: Serie
           value={over}
           onChange={setOver}
         />
+        {wholeUnit ? (
+          <Pills
+            label="Force and power as"
+            options={[{ key: "perKg", label: `Per kg (${base.unit})` }, { key: "total", label: `Total (${wholeUnit})` }]}
+            value={size}
+            onChange={setSize}
+          />
+        ) : null}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
         <Pills
@@ -206,7 +225,7 @@ export function RunOfTwoGraphView({ day, rows }: { day: RunOfTwoDay; rows: Serie
                   contentStyle={CHART_TOOLTIP_STYLE}
                   labelStyle={{ color: "#e2e8f0" }}
                   labelFormatter={(v) => `${Number(v).toFixed(over === "distance" ? 1 : 2)} ${xUnit}`}
-                  formatter={(v, name) => [`${(Math.round(Number(v) * 10) / 10 || 0).toFixed(m.digits)} ${m.unit}`, name]}
+                  formatter={(v, name) => [`${(Math.round(Number(v) * 10 ** m.digits) / 10 ** m.digits || 0).toFixed(m.digits)} ${m.unit}`, name]}
                 />
                 {over === "distance" && turn != null
                   ? [

@@ -5,6 +5,7 @@ import DashboardNav from "@/components/DashboardNav";
 import { useRequireDashboardStaff } from "@/lib/useRequireDashboardStaff";
 import { supabase } from "@/lib/supabaseClient";
 import { LEVELS, levelLabel } from "@/lib/athleteLevels";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import TeamReportModal from "@/components/teams/TeamReportModal";
 
 type Team = {
@@ -70,6 +71,8 @@ export default function TeamsPage() {
   const [saving, setSaving] = useState(false);
   const [reportTeam, setReportTeam] = useState<Team | null>(null);
   const [links, setLinks] = useState<ExternalLink[]>([]);
+  /** Athletes with a run of 2 test: their teams get the run between wickets report. */
+  const [runOfTwoAthletes, setRunOfTwoAthletes] = useState<Set<string>>(() => new Set());
   const [mergeFromId, setMergeFromId] = useState<string | null>(null);
   const [mergeIntoId, setMergeIntoId] = useState("");
   const [merging, setMerging] = useState(false);
@@ -113,6 +116,20 @@ export default function TeamsPage() {
     if (!staffOk) return;
     void load();
   }, [staffOk, load]);
+
+  useEffect(() => {
+    if (!staffOk) return;
+    let cancelled = false;
+    void fetchAllRows<{ sessions: { athlete_id: string } | { athlete_id: string }[] | null }>((from, to) =>
+      supabase.from("run_of_two_series").select("sessions(athlete_id)").order("session_id").order("rep_index").range(from, to)
+    ).then(({ data }) => {
+      if (cancelled) return;
+      setRunOfTwoAthletes(new Set(data.flatMap((d) => d.sessions ?? []).map((x) => x.athlete_id)));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [staffOk]);
 
   const membersByTeamId = useMemo(() => {
     const m = new Map<string, AthleteLite[]>();
@@ -372,6 +389,14 @@ export default function TeamsPage() {
                           className="rounded-lg border border-lime-400/50 px-2.5 py-1 text-xs font-medium text-lime-300 hover:bg-lime-400/10"
                         >
                           GPS report
+                        </a>
+                      ) : null}
+                      {members.some((m) => runOfTwoAthletes.has(m.id)) ? (
+                        <a
+                          href={`/dashboard/teams/${team.id}/run-of-two`}
+                          className="rounded-lg border border-lime-400/50 px-2.5 py-1 text-xs font-medium text-lime-300 hover:bg-lime-400/10"
+                        >
+                          Run between wickets
                         </a>
                       ) : null}
                       <button

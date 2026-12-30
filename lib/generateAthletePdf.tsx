@@ -25,6 +25,9 @@ import { DIALS } from "@/lib/testCatalogue";
 import type { RankRow } from "@/components/athletes/TeamRankDials";
 import type { PdfRankDial } from "@/components/athletes/pdf/charts/PdfRankDials";
 import type { CriteriaResolver, ReportVisibility } from "@/lib/reportSections";
+import { runOfTwoDays } from "@/lib/runOfTwo";
+import { loadRunOfTwoPlayer } from "@/lib/generateRunOfTwoPdf";
+import type { RunOfTwoPlayer } from "@/lib/runOfTwoSquad";
 import { supabase } from "@/lib/supabaseClient";
 
 /**
@@ -69,6 +72,8 @@ export type GenerateAthletePdfInput = {
   includeNotes: boolean;
   includeTargets: boolean;
   includeAnthropometry: boolean;
+  /** Add the latest run between wickets day in range ("best" mode only, default off). */
+  includeRunOfTwo?: boolean;
   /** Already trimmed; empty string means none. */
   summaryComment: string;
 };
@@ -120,7 +125,7 @@ export async function logPdfReport(args: {
   userId: string;
   rangeStart: string | null;
   rangeEnd: string | null;
-  mode: "best" | "date_comparison";
+  mode: "best" | "date_comparison" | "run_of_two";
   compareDays?: string[];
   includeNotes: boolean;
   summaryComment: string;
@@ -132,7 +137,7 @@ export async function logPdfReport(args: {
     date_range_end: args.rangeEnd || null,
     mode: args.mode,
     specific_dates:
-      args.mode === "date_comparison" && args.compareDays?.length
+      args.mode !== "best" && args.compareDays?.length
         ? [...args.compareDays].sort()
         : [],
     include_notes: args.includeNotes,
@@ -237,6 +242,12 @@ export async function generateAthletePdfBlob(
     }
   }
 
+  const runDay =
+    mode === "best" && input.includeRunOfTwo && visibility.isSectionVisible("run_of_two")
+      ? runOfTwoDays(scopeSessions, metricsBySession)[0]
+      : undefined;
+  const runOfTwo: RunOfTwoPlayer | null = runDay ? await loadRunOfTwoPlayer(athlete.id, athleteName, runDay) : null;
+
   const fullComparison =
     mode === "date_comparison" && compareDays.length >= 2
       ? compareTestDays(
@@ -276,6 +287,7 @@ export async function generateAthletePdfBlob(
       rankDials={rankDials}
       performanceSummary={performanceSummary}
       visibility={visibility}
+      runOfTwo={runOfTwo}
       brand={dashboardMode === "performance" ? "fit2perform" : "fit2play"}
     />
   ).toBlob();

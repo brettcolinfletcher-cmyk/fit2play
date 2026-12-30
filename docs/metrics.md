@@ -56,6 +56,7 @@ Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shutt
 | `ro2_in_avg_force`, `ro2_out_avg_force`, `ro2_cod_avg_force` | Average over 5 m in, 5 m out, and both | N/kg |
 | `ro2_in_avg_power`, `ro2_out_avg_power` | Same windows | W/kg |
 | `ro2_out_peak_force` | 1080's max acceleration out of the turn, cable corrected | N/kg |
+| `ro2_body_mass` | Body weight used for the rep. Total N or W = per kg value x this | kg |
 | `ro2_version` | Calculation version. Raising `RO2_VERSION` in lib/runOfTwo.ts makes the next sync re-pull older sessions once | |
 | `ro2_run1_top_speed`, `ro2_run2_top_speed` | Per run. The cable resists the first and assists the second, so compare like with like | m/s |
 | `ro2_top_speed` | Fastest across both runs (nearly always the assisted one, not shown) | m/s |
@@ -66,3 +67,12 @@ Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shutt
 | `ro2_started_at` | Session start, epoch seconds. Used to order reps, not a result | |
 
 `side` = starting foot and turning side. Counts as run of 2: any 1080 exercise named "Run of 2 ...", or the stock "Shuttle Run", with two lengths. Kit: staff choice, then `ro2_kit`, then order: with four reps on the day, the first two are without pads and the last two with. `sessions.rep_conditions` holds staff corrections per rep.
+
+### Run between wickets reports
+
+- Player: Export PDF > "Run between wickets" (own report), or the "Include run between wickets" tick in "Best in range". Latest day in the date range.
+- Squad: `/dashboard/teams/[id]/run-of-two` (button on the team card once a member has a run of 2), with a squad PDF and a zip of player PDFs.
+- All the sums are in `lib/runOfTwoSquad.ts`. The page and PDFs only lay them out.
+- Every number is the best run of the day per metric and kit. "Pads vs none" only counts players with both.
+- Runs with pads are about 1.2 m shorter (turning earlier with the bat), so total time understates the cost of pads. 0–10 m, 5 m in and 5 m out are fixed distances and compare fairly.
+- Left/right is flagged only when the same side is better in both kits and the average gap is over `SIDE_GAP_METRICS[].limit`. Limits come from 15 players on 28 Dec 2026: recheck them once there is more data.
