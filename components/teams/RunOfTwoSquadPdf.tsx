@@ -17,6 +17,7 @@ import {
   SIDE_GAP_METRICS,
   sideResult,
   sideText,
+  squadColour,
   squadColumn,
   squadFindings,
   startTurnLayout,
@@ -26,7 +27,6 @@ import {
 
 /** Run between wickets report for a squad: the PDF of app/dashboard/teams/[id]/run-of-two. */
 
-const TONE_BG: Record<string, string> = { good: "#d9f99d", fair: "#fde68a", poor: "#fecaca" };
 const NAME_W = 101;
 const th = { fontSize: 6.5, fontWeight: 700 as const, color: "#6b7280", paddingVertical: 4, paddingHorizontal: 2 };
 const td = { fontSize: 8, paddingVertical: 3, paddingHorizontal: 2 };
@@ -61,7 +61,7 @@ function ResultsTable({ players, kit, total }: { players: RunOfTwoPlayer[]; kit:
             return (
               <Text
                 key={c.key}
-                style={[td, { width: w, textAlign: "center", color: "#111827", backgroundColor: (v && TONE_BG[v.tone]) || "#ffffff" }]}
+                style={[td, { width: w, textAlign: "center", color: "#111827", backgroundColor: squadColour(v?.z) }]}
               >
                 {v ? v.value.toFixed(valueUnit(c.col.metric, total).digits) : "–"}
               </Text>
@@ -219,13 +219,14 @@ export default function RunOfTwoSquadPdf({
           <ResultsTable players={players} kit={k} total={total} />
         </View>
       ))}
-      <View style={{ flexDirection: "row", marginTop: 5 }}>
-        {([["good", "Top third of squad"], ["fair", "Middle third"], ["poor", "Bottom third"]] as const).map(([t, label]) => (
-          <View key={t} style={{ flexDirection: "row", alignItems: "center" }}>
-            <View style={{ width: 8, height: 8, marginRight: 3, backgroundColor: TONE_BG[t] }} />
-            <Text style={{ fontSize: 6.5, color: "#6b7280", marginRight: 9 }}>{label}</Text>
-          </View>
+      <View style={{ flexDirection: "row", alignItems: "center", marginTop: 6 }}>
+        <Text style={{ fontSize: 6.5, color: "#6b7280", marginRight: 4 }}>Worse</Text>
+        {Array.from({ length: 17 }, (_, i) => (i - 8) / 4).map((z) => (
+          <View key={z} style={{ width: 6, height: 8, backgroundColor: squadColour(z) }} />
         ))}
+        <Text style={{ fontSize: 6.5, color: "#6b7280", marginLeft: 4 }}>
+          Better. White is the squad average; colour gets stronger the further a score is from it, up to 2 standard deviations.
+        </Text>
       </View>
       <Text style={shell.note}>
         Best run of the day for each measure, quickest total time first. 5 m in and 5 m out are the last 5 m into the turn and

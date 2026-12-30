@@ -26,6 +26,7 @@ import {
   SIDE_GAP_METRICS,
   sideResult,
   sideText,
+  squadColour,
   squadColumn,
   squadFindings,
   startTurnLayout,
@@ -44,7 +45,6 @@ type Props = {
   total: boolean;
 };
 
-const TONE_BG: Record<string, string> = { good: "#ecfccb", fair: "#fef3c7", poor: "#ffe4e6" };
 const signed = (v: number, digits: number) => {
   const r = Number(v.toFixed(digits)) || 0;
   return `${r > 0 ? "+" : ""}${r.toFixed(digits)}`;
@@ -311,7 +311,7 @@ function SquadResults({ players, kit, onKit, total }: Props) {
         label,
         unit,
         average: c.average == null ? "—" : c.average.toFixed(digits),
-        cells: new Map([...c.cells].map(([id, x]) => [id, { v: x.value, text: x.value.toFixed(digits), bg: TONE_BG[x.tone], title: `${x.rank} of ${c.cells.size}` }])),
+        cells: new Map([...c.cells].map(([id, x]) => [id, { v: x.value, text: x.value.toFixed(digits), bg: squadColour(x.z), title: `${x.rank} of ${c.cells.size}${x.z == null ? "" : `, ${Math.abs(x.z).toFixed(1)} SD ${x.z >= 0 ? "better" : "worse"} than average`}` }])),
       };
     }
     const cells = new Map<string, { v: number; text: string; bg?: string; title?: string }>();
@@ -407,13 +407,17 @@ function SquadResults({ players, kit, onKit, total }: Props) {
         </table>
       </div>
       {show === "results" ? (
-        <div className="mt-3 flex flex-wrap gap-4 text-[0.7rem] text-slate-500">
-          {([["good", "Top third of squad"], ["fair", "Middle third"], ["poor", "Bottom third"]] as const).map(([t, label]) => (
-            <span key={t} className="flex items-center gap-1.5">
-              <span className="inline-block h-3 w-3 rounded-sm" style={{ background: TONE_BG[t] }} aria-hidden="true" />
-              {label}
-            </span>
-          ))}
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[0.7rem] text-slate-500">
+          <span>Worse</span>
+          <span
+            aria-hidden="true"
+            className="inline-block h-3 w-40 rounded-sm border border-slate-200"
+            style={{ background: `linear-gradient(to right, ${squadColour(-2)}, ${squadColour(0)}, ${squadColour(2)})` }}
+          />
+          <span>Better</span>
+          <span className="ml-2">
+            White is the squad average. Colour gets stronger the further a score is from it, up to 2 standard deviations.
+          </span>
         </div>
       ) : null}
     </Card>

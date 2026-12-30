@@ -1,4 +1,4 @@
-import { rankValues, squadTone, worsening, type Tone } from "@/lib/teamReport";
+import { rankValues, worsening } from "@/lib/teamReport";
 import {
   alignCurves,
   bestRunOfTwo,
@@ -75,29 +75,53 @@ export function valueUnit(m: RunOfTwoMetricDef, total: boolean): { unit: string;
   return total && /\/kg$/.test(m.unit) ? { unit: m.unit.replace("/kg", ""), digits: 0 } : { unit: m.unit, digits: m.digits };
 }
 
+/** Fewest players for an average and spread worth comparing against. */
+const MIN_SQUAD = 6;
+
+/** Standard deviations from the group's average, + = better. Null with too few values or no spread. */
+export function squadZ(values: number[], better: "low" | "high"): number[] | null {
+  if (values.length < MIN_SQUAD) return null;
+  const avg = mean(values)!;
+  const sd = Math.sqrt(values.reduce((n, v) => n + (v - avg) ** 2, 0) / (values.length - 1));
+  if (!(sd > 0)) return null;
+  return values.map((v) => ((v - avg) / sd) * (better === "low" ? -1 : 1));
+}
+
+const BETTER = [110, 231, 154];
+const WORSE = [249, 143, 143];
+/** Full colour from here out (about 2 to 3 in 100 players each side on a bell curve). */
+export const FULL_COLOUR_SD = 2;
+
+/** White at the squad average, fading to green (better) or red (worse) by 2 standard deviations. */
+export function squadColour(z: number | null | undefined): string {
+  if (z == null || !Number.isFinite(z)) return "#ffffff";
+  const share = Math.min(1, Math.abs(z) / FULL_COLOUR_SD);
+  return `#${(z > 0 ? BETTER : WORSE).map((c) => Math.round(255 + (c - 255) * share).toString(16).padStart(2, "0")).join("")}`;
+}
+
 export type SquadColumn = {
   metric: RunOfTwoMetricDef;
   average: number | null;
-  cells: Map<string, { value: number; rank: number; tone: Tone }>;
+  /** `z`: standard deviations better (+) or worse (-) than the squad average. Null when there are too few players. */
+  cells: Map<string, { value: number; rank: number; z: number | null }>;
 };
 
-/** Values, ranks, squad thirds and the average for one metric. */
+/** Values, ranks, distance from the squad average and the average itself, for one metric. */
 export function squadColumn(players: RunOfTwoPlayer[], metric: RunOfTwoMetricDef, kit: Kit, total = false): SquadColumn {
   const entries = players.flatMap((p) => {
     const value = playerValue(p, metric, kit, total);
     return value == null ? [] : [{ id: p.athleteId, value }];
   });
-  // Ranked on what is shown, so two players on 2.41 s tie.
+  // Ranked and coloured on what is shown, so two players on 2.41 s tie and look the same.
   const digits = valueUnit(metric, total).digits;
-  const ranks = rankValues(entries.map((e) => ({ id: e.id, value: Number(e.value.toFixed(digits)) })), metric.better === "low");
+  const shown = entries.map((e) => ({ id: e.id, value: Number(e.value.toFixed(digits)) }));
+  const ranks = rankValues(shown, metric.better === "low");
+  const zs = squadZ(shown.map((e) => e.value), metric.better);
   return {
     metric,
     average: mean(entries.map((e) => e.value)),
     cells: new Map(
-      entries.map((e) => {
-        const rank = ranks.get(e.id)!;
-        return [e.id, { value: e.value, rank, tone: squadTone(rank, entries.length) }];
-      })
+      entries.map((e, i) => [e.id, { value: e.value, rank: ranks.get(e.id)!, z: zs?.[i] ?? null }])
     ),
   };
 }
@@ -208,7 +232,6 @@ const QUALITIES: { key: string; label: string }[] = [
   { key: "ro2_turn_out_time", label: "Out of the turn" },
 ];
 
-const MIN_SQUAD = 6;
 /** Standard deviations from the squad average before a part counts as a strength or a gap. */
 const STAND_OUT = 0.5;
 
@@ -224,13 +247,11 @@ export function playerProfiles(players: RunOfTwoPlayer[]): PlayerProfile[] {
         const v = playerValue(p, m, kit);
         return v == null ? [] : [{ id: p.athleteId, v }];
       });
-      if (vals.length < MIN_SQUAD) continue;
-      const avg = mean(vals.map((x) => x.v))!;
-      const sd = Math.sqrt(vals.reduce((n, x) => n + (x.v - avg) ** 2, 0) / (vals.length - 1));
-      if (!(sd > 0)) continue;
-      for (const x of vals) {
+      const zs = squadZ(vals.map((x) => x.v), m.better);
+      if (!zs) continue;
+      for (const [i, x] of vals.entries()) {
         const byQ = z.get(x.id) ?? new Map<string, number[]>();
-        byQ.set(q.label, [...(byQ.get(q.label) ?? []), ((x.v - avg) / sd) * (m.better === "low" ? -1 : 1)]);
+        byQ.set(q.label, [...(byQ.get(q.label) ?? []), zs[i]!]);
         z.set(x.id, byQ);
       }
     }

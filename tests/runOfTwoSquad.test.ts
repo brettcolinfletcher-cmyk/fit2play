@@ -12,6 +12,7 @@ import {
   runOfTwoCsvRows,
   sideResult,
   sideText,
+  squadColour,
   squadColumn,
   squadFindings,
   startTurnLayout,
@@ -56,13 +57,30 @@ describe("squad numbers", () => {
   it("ranks on the best run and averages the squad", () => {
     const c = squadColumn(squad, time, "no_pads");
     expect(c.average).toBeCloseTo((8 + 8.4 + 9) / 3);
-    expect(c.cells.get("A")).toMatchObject({ value: 8, rank: 1, tone: "good" });
-    expect(c.cells.get("C")).toMatchObject({ rank: 3, tone: "poor" });
+    expect(c.cells.get("A")).toMatchObject({ value: 8, rank: 1, z: null });
+    expect(c.cells.get("C")).toMatchObject({ rank: 3 });
   });
 
   it("ties players who show the same number", () => {
     const c = squadColumn([times("A", 8.001, 9, 9, 9), times("B", 8.004, 9, 9, 9), times("C", 8.5, 9, 9, 9)], time, "no_pads");
     expect([...c.cells.values()].map((x) => x.rank)).toEqual([1, 1, 3]);
+  });
+
+  it("colours by distance from the average, so close scores look alike", () => {
+    const c = squadColumn([7.8, 7.95, 7.96, 8.1, 8.3, 8.6].map((t, i) => times(`P${i}`, t, 9, 9, 9)), time, "no_pads");
+    const z = (i: number) => c.cells.get(`P${i}`)!.z!;
+    expect(z(0)).toBeGreaterThan(1);
+    expect(z(5)).toBeLessThan(-1.5);
+    expect(z(1) - z(2)).toBeLessThan(0.05);
+    expect([...c.cells.values()].reduce((n, x) => n + x.z!, 0)).toBeCloseTo(0);
+  });
+
+  it("fades from white at the average and stops at 2 SD", () => {
+    expect(squadColour(0)).toBe("#ffffff");
+    expect(squadColour(null)).toBe("#ffffff");
+    expect(squadColour(2)).toBe("#6ee79a");
+    expect(squadColour(5)).toBe(squadColour(2));
+    expect(squadColour(-2)).toBe("#f98f8f");
   });
 
   it("shows force as a total only when body weight is known", () => {

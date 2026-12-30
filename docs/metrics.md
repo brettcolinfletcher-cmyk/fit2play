@@ -76,3 +76,4 @@ Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shutt
 - Every number is the best run of the day per metric and kit. "Pads vs none" only counts players with both.
 - Runs with pads are about 1.2 m shorter (turning earlier with the bat), so total time understates the cost of pads. 0–10 m, 5 m in and 5 m out are fixed distances and compare fairly.
 - Left/right is flagged only when the same side is better in both kits and the average gap is over `SIDE_GAP_METRICS[].limit`. Limits come from 15 players on 28 Dec 2026: recheck them once there is more data.
+- Squad table colours: standard deviations from this squad's average on each measure (white = average, full green or red at 2 SD). Needs six players. Not a norm: it only compares players with each other.
