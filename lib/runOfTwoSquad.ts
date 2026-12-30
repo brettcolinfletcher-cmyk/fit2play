@@ -189,14 +189,17 @@ export function averageDistance(players: RunOfTwoPlayer[], kit: Kit): number | n
  * From 15 WA Cricket players, 28 Dec 2026: how far each player's gap without
  * pads disagreed with her gap with pads gives the variation in one gap, and
  * these are the 95% limits for the average of two.
+ *
+ * 5 m in and 5 m out are left out on purpose. Their side gaps ran opposite ways
+ * (r = -0.7) and cancelled in the turn time. Most of each came from the last half
+ * metre around the turn, i.e. where 1080 splits the two lengths, and what was left
+ * didn't repeat between kits. The whole turn doesn't depend on that split.
  */
 export const SIDE_GAP_METRICS: { key: string; label: string; limit: number }[] = [
   { key: "ro2_time", label: "Total time", limit: 3 },
   { key: "ro2_0_10m_time", label: "0–10 m", limit: 4 },
-  { key: "ro2_turn_in_time", label: "5 m in time", limit: 6 },
-  { key: "ro2_in_avg_force", label: "Avg decel force", limit: 6 },
-  { key: "ro2_turn_out_time", label: "5 m out time", limit: 2.5 },
-  { key: "ro2_out_avg_force", label: "Avg accel force", limit: 5 },
+  { key: "ro2_turn_time", label: "Turn time", limit: 2.5 },
+  { key: "ro2_cod_avg_force", label: "Turn avg force", limit: 4 },
 ];
 
 export type SideResult = {
@@ -225,49 +228,69 @@ export const sideText = (r: SideResult | null): string =>
 
 // ─── Where each player stands out ────────────────────────────────────────────
 
-const QUALITIES: { key: string; label: string }[] = [
-  { key: "ro2_0_10m_time", label: "Start (0–10 m)" },
+export const RUN_PARTS: { key: string; label: string }[] = [
+  { key: "ro2_0_10m_time", label: "Start" },
   { key: "ro2_run1_top_speed", label: "Max velocity" },
   { key: "ro2_turn_in_time", label: "Into the turn" },
   { key: "ro2_turn_out_time", label: "Out of the turn" },
 ];
 
-/** Standard deviations from the squad average before a part counts as a strength or a gap. */
-const STAND_OUT = 0.5;
+/** A player whose parts all sit within this many standard deviations of each other has no strong or weak one. */
+const EVEN_SD = 0.5;
 
-export type PlayerProfile = { athleteId: string; name: string; best: string | null; work: string | null };
+export type PlayerProfile = {
+  athleteId: string;
+  name: string;
+  /** In RUN_PARTS order. Null when there is nothing to compare. */
+  parts: ({ z: number; rank: number } | null)[];
+  /** Best and worst of her own parts, each judged against the squad. "Even" when there's little between them. */
+  strongest: string | null;
+  weakest: string | null;
+};
 
-/** Each player's strongest and weakest part of the run against this squad, averaged over both kits. */
+/** How each part of the run compares with the squad, averaged over both kits. */
 export function playerProfiles(players: RunOfTwoPlayer[]): PlayerProfile[] {
-  const z = new Map<string, Map<string, number[]>>();
-  for (const q of QUALITIES) {
-    const m = ro2Metric(q.key);
+  const columns = RUN_PARTS.map(({ key }) => {
+    const m = ro2Metric(key);
+    const byPlayer = new Map<string, number[]>();
     for (const kit of KITS) {
       const vals = players.flatMap((p) => {
         const v = playerValue(p, m, kit);
         return v == null ? [] : [{ id: p.athleteId, v }];
       });
-      const zs = squadZ(vals.map((x) => x.v), m.better);
-      if (!zs) continue;
-      for (const [i, x] of vals.entries()) {
-        const byQ = z.get(x.id) ?? new Map<string, number[]>();
-        byQ.set(q.label, [...(byQ.get(q.label) ?? []), zs[i]!]);
-        z.set(x.id, byQ);
-      }
+      squadZ(vals.map((x) => x.v), m.better)?.forEach((z, i) => {
+        const id = vals[i]!.id;
+        byPlayer.set(id, [...(byPlayer.get(id) ?? []), z]);
+      });
     }
-  }
+    const entries = [...byPlayer].map(([id, z]) => ({ id, value: mean(z)! }));
+    const ranks = rankValues(entries, false);
+    return new Map(entries.map((e) => [e.id, { z: e.value, rank: ranks.get(e.id)! }]));
+  });
   return players.map((p) => {
-    const scores = [...(z.get(p.athleteId) ?? [])].map(([label, v]) => ({ label, v: mean(v)! })).sort((a, b) => b.v - a.v);
-    const top = scores[0];
-    const low = scores.at(-1);
+    const parts = columns.map((c) => c.get(p.athleteId) ?? null);
+    const known = parts.flatMap((x, i) => (x ? [{ label: RUN_PARTS[i]!.label, z: x.z }] : [])).sort((a, b) => b.z - a.z);
+    const top = known[0];
+    const low = known.at(-1);
+    const compare = known.length >= 2 && top && low;
+    const even = compare && top.z - low.z < EVEN_SD;
     return {
       athleteId: p.athleteId,
       name: p.name,
-      best: top && top.v >= STAND_OUT ? top.label : null,
-      work: low && low.v <= -STAND_OUT ? low.label : null,
+      parts,
+      strongest: !compare ? null : even ? "Even" : top.label,
+      weakest: !compare ? null : even ? "Even" : low.label,
     };
   });
 }
+
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  return `${n}${tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+}
+
+/** Tint for a flagged side: the app's left blue and right lime, lightened. */
+export const sideColour = (r: SideResult | null): string | undefined => (!r?.flagged ? undefined : r.gap > 0 ? "#d9f99d" : "#bfdbfe");
 
 // ─── Curves ──────────────────────────────────────────────────────────────────
 
@@ -438,14 +461,17 @@ export function squadFindings(players: RunOfTwoPlayer[]): string[] {
     );
   }
 
-  const flagged = players
-    .map((p) => ({ name: p.name, n: SIDE_GAP_METRICS.filter((g) => sideResult(p, g.key, g.limit)?.flagged).length }))
-    .filter((x) => x.n >= 2)
-    .sort((a, b) => b.n - a.n);
+  const flagged = players.flatMap((p) => {
+    const parts = SIDE_GAP_METRICS.flatMap((g) => {
+      const r = sideResult(p, g.key, g.limit);
+      return r?.flagged ? [`${lower(g.label)} ${r.gap > 0 ? "right" : "left"}`] : [];
+    });
+    return parts.length ? [`${p.name} (${parts.join(", ")})`] : [];
+  });
   out.push(
     flagged.length
-      ? `Clearest left/right differences, seen both with and without pads: ${join(flagged.map((x) => `${x.name} (${x.n} of ${SIDE_GAP_METRICS.length} measures)`))}. Retest before acting on them.`
-      : "No player had a left/right difference on more than one measure that held both with and without pads."
+      ? `Better on one side both with and without pads: ${join(flagged)}. Retest before acting on it.`
+      : "No player had a left/right difference that held both with and without pads."
   );
   return out;
 }

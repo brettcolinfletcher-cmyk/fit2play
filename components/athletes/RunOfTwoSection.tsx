@@ -248,7 +248,8 @@ export default function RunOfTwoSection({
           Force and power are worked out from speed and body weight
           {day.massKg ? ` (${day.massKg.toFixed(1)} kg)` : ""}. With one effort per side, treat a left/right gap as
           normal variation when it is under about 10% for the 5 m in and 5 m out averages, or under about 20% for peak
-          forces and the deceleration numbers. A shorter deceleration time only means better braking when the top speed
+          forces and the deceleration numbers. Side gaps in 5 m in and 5 m out often cancel out, so judge a turning side on
+          the turn time. A shorter deceleration time only means better braking when the top speed
           is similar.
         </p>
       </div>

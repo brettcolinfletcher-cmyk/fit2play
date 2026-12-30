@@ -232,7 +232,8 @@ export default function RunOfTwoPdfBlock({
         Left and right compare the two turning directions, not one leg in isolation. Force and power are worked out from
         speed and body weight{player.day.massKg ? ` (${player.day.massKg.toFixed(1)} kg)` : ""}: per kg on top, total
         underneath. With one effort per side, a left/right gap under about 10% on the 5 m averages, or 20% on peak forces and
-        deceleration, is normal variation.
+        deceleration, is normal variation. Side gaps in 5 m in and 5 m out often cancel out, so judge a turning side on the
+        turn time.
       </Text>
     </View>
   );

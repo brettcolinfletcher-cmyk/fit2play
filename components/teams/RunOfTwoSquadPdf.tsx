@@ -9,12 +9,15 @@ import {
   KITS,
   PADS_PARTS,
   padsChange,
+  ordinal,
   playerProfiles,
   playerValue,
   RO2_COLUMNS,
   RO2_HEADLINES,
   ro2Metric,
+  RUN_PARTS,
   SIDE_GAP_METRICS,
+  sideColour,
   sideResult,
   sideText,
   squadColour,
@@ -28,6 +31,8 @@ import {
 /** Run between wickets report for a squad: the PDF of app/dashboard/teams/[id]/run-of-two. */
 
 const NAME_W = 101;
+/** Column widths of the last table: 515 pt in all. */
+const PW = { name: 89, part: 41, text: 59, side: 36 };
 const th = { fontSize: 6.5, fontWeight: 700 as const, color: "#6b7280", paddingVertical: 4, paddingHorizontal: 2 };
 const td = { fontSize: 8, paddingVertical: 3, paddingHorizontal: 2 };
 const row = { flexDirection: "row" as const, borderBottomWidth: 0.5, borderBottomColor: "#e5e7eb" };
@@ -171,7 +176,6 @@ export default function RunOfTwoSquadPdf({
   const profiles = playerProfiles(players);
   const efforts = players.reduce((n, p) => n + p.day.reps.filter((r) => !r.excluded).length, 0);
   const kitUsed = KITS.filter((k) => players.some((p) => playerValue(p, ro2Metric("ro2_time"), k) != null));
-  const sideW = (515 - NAME_W) / SIDE_GAP_METRICS.length;
   return (
     <PdfReportShell
       title={teamName}
@@ -238,20 +242,33 @@ export default function RunOfTwoSquadPdf({
       <Text style={shell.note}>{`${KIT_LABEL[kitUsed[0] ?? "no_pads"]}. Dashed lines are the squad average.`}</Text>
 
       <View wrap={false}>
-        <Text style={shell.banner}>LEFT VS RIGHT, AND EACH PLAYER&apos;S BEST AND WEAKEST PART</Text>
+        <Text style={shell.banner}>STRONGEST AND WEAKEST PART, LEFT VS RIGHT</Text>
+        <View style={{ flexDirection: "row" }}>
+          <Text style={{ width: PW.name }} />
+          <Text style={[th, { width: PW.part * RUN_PARTS.length + PW.text * 2, color: "#111827" }]}>Rank in the squad</Text>
+          <Text style={[th, { flex: 1, textAlign: "center", color: "#111827" }]}>Better side</Text>
+        </View>
         <View style={[row, { borderBottomColor: "#9ca3af" }]}>
-          <Text style={[th, { width: NAME_W - 10 }]}>Player</Text>
-          <Text style={[th, { width: 74 }]}>Best part</Text>
-          <Text style={[th, { width: 74 }]}>Work on</Text>
+          <Text style={[th, { width: PW.name }]}>Player</Text>
+          {RUN_PARTS.map((q) => (
+            <Text key={q.key} style={[th, { width: PW.part, textAlign: "center" }]}>{q.label}</Text>
+          ))}
+          <Text style={[th, { width: PW.text, paddingLeft: 6 }]}>Strongest</Text>
+          <Text style={[th, { width: PW.text }]}>Weakest</Text>
           {SIDE_GAP_METRICS.map((g) => (
-            <Text key={g.key} style={[th, { width: (sideW * 6 - 138) / 6, textAlign: "center" }]}>{g.label}</Text>
+            <Text key={g.key} style={[th, { width: PW.side, textAlign: "center" }]}>{g.label}</Text>
           ))}
         </View>
         {players.map((p, i) => (
           <View key={p.athleteId} style={row} wrap={false}>
-            <Text style={[td, { width: NAME_W - 10, fontWeight: 600, color: "#111827" }]}>{p.name}</Text>
-            <Text style={[td, { width: 74, fontSize: 7 }]}>{profiles[i]!.best ?? "–"}</Text>
-            <Text style={[td, { width: 74, fontSize: 7 }]}>{profiles[i]!.work ?? "–"}</Text>
+            <Text style={[td, { width: PW.name, fontSize: 7.5, fontWeight: 600, color: "#111827" }]}>{p.name}</Text>
+            {profiles[i]!.parts.map((x, j) => (
+              <Text key={RUN_PARTS[j]!.key} style={[td, { width: PW.part, fontSize: 7.5, textAlign: "center", color: "#111827", backgroundColor: squadColour(x?.z) }]}>
+                {x ? ordinal(x.rank) : "–"}
+              </Text>
+            ))}
+            <Text style={[td, { width: PW.text, fontSize: 7, paddingLeft: 6 }]}>{profiles[i]!.strongest ?? "–"}</Text>
+            <Text style={[td, { width: PW.text, fontSize: 7 }]}>{profiles[i]!.weakest ?? "–"}</Text>
             {SIDE_GAP_METRICS.map((g) => {
               const r = sideResult(p, g.key, g.limit);
               return (
@@ -259,8 +276,8 @@ export default function RunOfTwoSquadPdf({
                   key={g.key}
                   style={[
                     td,
-                    { width: (sideW * 6 - 138) / 6, fontSize: 7, textAlign: "center" },
-                    r?.flagged ? { fontWeight: 700, color: "#111827", backgroundColor: "#fef3c7" } : { color: "#6b7280" },
+                    { width: PW.side, fontSize: 7, textAlign: "center", color: r?.flagged ? "#111827" : "#6b7280" },
+                    r?.flagged ? { fontWeight: 700, backgroundColor: sideColour(r) } : {},
                   ]}
                 >
                   {sideText(r)}
@@ -270,10 +287,10 @@ export default function RunOfTwoSquadPdf({
           </View>
         ))}
         <Text style={shell.note}>
-          L or R is the better side and by how much, averaged across the efforts with and without pads. Highlighted = the same side
-          was better both times and by more than normal variation. With one effort per side in each kit, treat these as a reason to
-          retest, not a finding. Best part and work on compare each player with this squad only (start, max velocity, into the
-          turn, out of the turn); a dash means close to the squad average.
+          Averaged across the efforts with and without pads. Strongest and weakest compare a player&apos;s own parts, so a quick
+          player&apos;s weakest part can still be green. Better side: coloured when the same side was better both with and without
+          pads by more than normal variation (blue left, lime right). 0–10 m compares the starting foot, the turn compares turning
+          direction. With one effort per side in each kit, treat these as a reason to retest, not a finding.
         </Text>
       </View>
     </PdfReportShell>

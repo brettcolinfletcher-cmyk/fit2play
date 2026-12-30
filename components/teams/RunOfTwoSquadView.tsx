@@ -16,6 +16,7 @@ import { KIT_LABEL, RO2_METRICS, type CurveMetric, type Kit, type RunOfTwoMetric
 import {
   averageCurve,
   fastestCurve,
+  ordinal,
   PADS_PARTS,
   padsChange,
   playerProfiles,
@@ -23,7 +24,9 @@ import {
   RO2_COLUMNS,
   RO2_HEADLINES,
   ro2Metric,
+  RUN_PARTS,
   SIDE_GAP_METRICS,
+  sideColour,
   sideResult,
   sideText,
   squadColour,
@@ -462,35 +465,79 @@ function StartVsTurn({ players, kit }: { players: RunOfTwoPlayer[]; kit: Kit }) 
   );
 }
 
-function SidesTable({ players }: { players: RunOfTwoPlayer[] }) {
+const TH = "px-1 py-2 text-center font-medium";
+const NAME_CELL = "whitespace-nowrap py-1.5 pr-3 text-left font-medium text-slate-800";
+
+function PartsTable({ players }: { players: RunOfTwoPlayer[] }) {
   const profiles = playerProfiles(players);
   return (
-    <Card title="Left vs right, best and weakest part" subtitle="Averaged across the efforts with and without pads">
+    <Card title="Strongest and weakest part of the run" subtitle="Rank in the squad for each part, averaged across the efforts with and without pads">
       <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[760px] text-xs">
+        <table className="w-full min-w-[620px] text-xs">
           <thead>
             <tr className="border-b border-slate-200 text-[0.68rem] text-slate-500">
-              {["Player", "Best part", "Work on"].map((h) => (
-                <th key={h} scope="col" className="py-2 pr-3 text-left font-medium">{h}</th>
+              <th scope="col" className="py-2 pr-3 text-left font-medium">Player</th>
+              {RUN_PARTS.map((q) => (
+                <th key={q.key} scope="col" className={TH}>{q.label}</th>
               ))}
+              <th scope="col" className="py-2 pl-4 text-left font-medium">Strongest</th>
+              <th scope="col" className="py-2 pl-4 text-left font-medium">Weakest</th>
+            </tr>
+          </thead>
+          <tbody>
+            {profiles.map((p) => (
+              <tr key={p.athleteId} className="border-b border-slate-100">
+                <th scope="row" className={NAME_CELL}>{p.name}</th>
+                {p.parts.map((x, i) => (
+                  <td
+                    key={RUN_PARTS[i]!.key}
+                    className="px-1 py-1.5 text-center tabular-nums text-slate-800"
+                    style={{ background: squadColour(x?.z) }}
+                    title={x ? `${Math.abs(x.z).toFixed(1)} SD ${x.z >= 0 ? "better" : "worse"} than average` : undefined}
+                  >
+                    {x ? ordinal(x.rank) : "—"}
+                  </td>
+                ))}
+                <td className="whitespace-nowrap py-1.5 pl-4 text-slate-700">{p.strongest ?? "—"}</td>
+                <td className="whitespace-nowrap py-1.5 pl-4 text-slate-700">{p.weakest ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-[0.7rem] text-slate-500">
+        Same colours as the squad results: green is better than the squad average, red is worse. Strongest and weakest compare a
+        player&apos;s own parts, so a quick player&apos;s weakest part can still be green. &quot;Even&quot; means there is little
+        between them.
+      </p>
+    </Card>
+  );
+}
+
+function SidesTable({ players }: { players: RunOfTwoPlayer[] }) {
+  return (
+    <Card title="Left vs right" subtitle="The better side and by how much, averaged across the efforts with and without pads">
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[420px] text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 text-[0.68rem] text-slate-500">
+              <th scope="col" className="py-2 pr-3 text-left font-medium">Player</th>
               {SIDE_GAP_METRICS.map((g) => (
-                <th key={g.key} scope="col" className="px-1 py-2 text-center font-medium">{g.label}</th>
+                <th key={g.key} scope="col" className={TH}>{g.label}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {players.map((p, i) => (
+            {players.map((p) => (
               <tr key={p.athleteId} className="border-b border-slate-100">
-                <th scope="row" className="whitespace-nowrap py-1.5 pr-3 text-left font-medium text-slate-800">{p.name}</th>
-                <td className="whitespace-nowrap py-1.5 pr-3 text-slate-600">{profiles[i]!.best ?? "—"}</td>
-                <td className="whitespace-nowrap py-1.5 pr-3 text-slate-600">{profiles[i]!.work ?? "—"}</td>
+                <th scope="row" className={NAME_CELL}>{p.name}</th>
                 {SIDE_GAP_METRICS.map((g) => {
                   const r = sideResult(p, g.key, g.limit);
                   return (
                     <td
                       key={g.key}
                       className={`px-1 py-1.5 text-center tabular-nums ${r?.flagged ? "font-semibold text-slate-900" : "text-slate-500"}`}
-                      style={{ background: r?.flagged ? "#fef3c7" : undefined }}
+                      style={{ background: sideColour(r) }}
                     >
                       {sideText(r)}
                     </td>
@@ -502,10 +549,9 @@ function SidesTable({ players }: { players: RunOfTwoPlayer[] }) {
         </table>
       </div>
       <p className="mt-3 text-[0.7rem] text-slate-500">
-        L or R is the better side and by how much. Highlighted = the same side was better both with and without pads, by more
-        than normal variation. With one effort per side in each kit, treat these as a reason to retest, not a finding. Best part
-        and work on compare each player with this squad only (start, max velocity, into the turn, out of the turn); a dash
-        means close to the squad average.
+        Coloured = the same side was better both with and without pads, by more than normal variation (blue left, lime right).
+        0–10 m compares the starting foot, the turn compares turning direction. With one effort per side in each kit, treat
+        these as a reason to retest, not a finding.
       </p>
     </Card>
   );
@@ -529,7 +575,10 @@ export default function RunOfTwoSquadView({ players, kit, onKit, total }: Props)
         <PadsCost players={players} />
         <StartVsTurn players={players} kit={kit} />
       </div>
-      <SidesTable players={players} />
+      <div className="grid gap-x-5 lg:grid-cols-[3fr_2fr]">
+        <PartsTable players={players} />
+        <SidesTable players={players} />
+      </div>
     </>
   );
 }

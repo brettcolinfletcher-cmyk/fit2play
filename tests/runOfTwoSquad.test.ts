@@ -6,10 +6,12 @@ import {
   fastestCurve,
   padsChange,
   playerFindings,
+  ordinal,
   playerProfiles,
   playerValue,
   ro2Metric,
   runOfTwoCsvRows,
+  SIDE_GAP_METRICS,
   sideResult,
   sideText,
   squadColour,
@@ -118,6 +120,16 @@ describe("left vs right", () => {
     expect(sideResult(times("C", 8, 8.1, 8, 8.1), "ro2_time", 3)!.flagged).toBe(false);
   });
 
+  it("judges the whole turn, not 5 m in and 5 m out, which trade off against each other", () => {
+    const keys = SIDE_GAP_METRICS.map((g) => g.key);
+    expect(keys).toContain("ro2_turn_time");
+    expect(keys.some((k) => /turn_(in|out)|_in_|_out_/.test(k))).toBe(false);
+  });
+
+  it("names the better side in the key points", () => {
+    expect(squadFindings([times("A", 8, 8.4, 8.1, 8.5)]).at(-1)).toContain("A (total time left)");
+  });
+
   it("never flags on one kit, and has the right sign for higher-is-better", () => {
     const p = player("A", [{ ro2_in_avg_force: 3 }, { ro2_in_avg_force: 4 }, {}, {}]);
     expect(sideResult(p, "ro2_in_avg_force", 6)).toEqual({ gap: 25, flagged: false });
@@ -126,17 +138,24 @@ describe("left vs right", () => {
 });
 
 describe("player profiles", () => {
-  it("names the part furthest from the squad, and nothing for an average player", () => {
-    const row = (name: string, ten: number, out: number) => {
-      const v = { ro2_0_10m_time: ten, ro2_turn_out_time: out };
-      return player(name, [v, v, v, v]);
-    };
-    const squad = [row("Quick", 2.1, 1.5), row("Slow", 2.7, 1.4), ...["a", "b", "c", "d"].map((n) => row(n, 2.4, 1.4))];
+  const row = (name: string, ten: number, out: number) => {
+    const v = { ro2_0_10m_time: ten, ro2_turn_out_time: out };
+    return player(name, [v, v, v, v]);
+  };
+  const squad = [row("Quick", 2.1, 1.5), row("Slow", 2.7, 1.4), ...["a", "b", "c", "d"].map((n) => row(n, 2.4, 1.4))];
+
+  it("compares a player's own parts, so nobody with results is left blank", () => {
     const by = Object.fromEntries(playerProfiles(squad).map((p) => [p.name, p]));
-    expect(by.Quick).toMatchObject({ best: "Start (0–10 m)", work: "Out of the turn" });
-    expect(by.Slow!.work).toBe("Start (0–10 m)");
-    expect(by.a).toMatchObject({ best: null, work: null });
-    expect(playerProfiles(squad.slice(0, 3)).every((p) => p.best == null && p.work == null)).toBe(true);
+    expect(by.Quick).toMatchObject({ strongest: "Start", weakest: "Out of the turn" });
+    expect(by.Quick!.parts.map((x) => x?.rank ?? null)).toEqual([1, null, null, 6]);
+    expect(by.Slow).toMatchObject({ strongest: "Out of the turn", weakest: "Start" });
+    expect(by.a).toMatchObject({ strongest: "Even", weakest: "Even" });
+  });
+  it("has nothing to compare in a small group", () => {
+    expect(playerProfiles(squad.slice(0, 3)).every((p) => p.strongest == null && p.parts.every((x) => x == null))).toBe(true);
+  });
+  it("writes ranks properly", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd"]);
   });
 });
 

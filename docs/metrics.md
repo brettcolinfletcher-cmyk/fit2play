@@ -75,6 +75,6 @@ Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shutt
 - All the sums are in `lib/runOfTwoSquad.ts`. The page and PDFs only lay them out.
 - Every number is the best run of the day per metric and kit. "Pads vs none" only counts players with both.
 - Runs with pads are about 1.2 m shorter (turning earlier with the bat), so total time understates the cost of pads. 0–10 m, 5 m in and 5 m out are fixed distances and compare fairly.
-- Left/right is flagged only when the same side is better in both kits and the average gap is over `SIDE_GAP_METRICS[].limit`. Limits come from 15 players on 28 Dec 2026: recheck them once there is more data.
+- Left/right is flagged only when the same side is better in both kits and the average gap is over `SIDE_GAP_METRICS[].limit`. Limits come from 15 players on 28 Dec 2026: recheck them once there is more data. 5 m in and 5 m out are not compared side to side: their gaps run opposite ways (r = -0.7) and mostly come from the last half metre, where 1080 splits the turn. Turn time is.
 - Squad table colours: standard deviations from this squad's average on each measure (white = average, full green or red at 2 SD). Needs six players. Not a norm: it only compares players with each other.
 - Wording: an "effort" is one whole run of 2 = "run to turn" (`ro2_run1_*`) + "run back" (`ro2_run2_*`).
