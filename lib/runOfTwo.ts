@@ -588,14 +588,18 @@ export type RunOfTwoMetricDef = {
   group?: string;
 };
 
+/**
+ * Wording on screen: an "effort" is one whole run of 2, made of the "run to turn"
+ * and the "run back" (keys ro2_run1_* and ro2_run2_*). Not "run out": that's a dismissal.
+ */
 /** In table order. 1080's max decel falls inside the last 5 m, so its peak force is listed in both places. */
 export const RO2_METRICS: RunOfTwoMetricDef[] = [
   { key: "ro2_time", group: "Times", label: "Total time", unit: "s", digits: 2, better: "low" },
-  { key: "ro2_run1_time", label: "First run", unit: "s", digits: 2, better: "low" },
-  { key: "ro2_run2_time", label: "Second run", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_run1_time", label: "Run to turn", unit: "s", digits: 2, better: "low" },
+  { key: "ro2_run2_time", label: "Run back", unit: "s", digits: 2, better: "low" },
   { key: "ro2_0_5m_time", group: "Start", label: "0–5 m", unit: "s", digits: 2, better: "low" },
   { key: "ro2_0_10m_time", label: "0–10 m", unit: "s", digits: 2, better: "low" },
-  { key: "ro2_run1_top_speed", label: "Max velocity, first run", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
+  { key: "ro2_run1_top_speed", label: "Max velocity, run to turn", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
   { key: "ro2_start_accel", label: "Max acceleration", unit: "m/s²", digits: 2, better: "high" },
   { key: "ro2_start_force", label: "Average force", unit: "N/kg", digits: 1, better: "high" },
   { key: "ro2_start_power", label: "Average power", unit: "W/kg", digits: 1, better: "high" },
@@ -615,7 +619,7 @@ export const RO2_METRICS: RunOfTwoMetricDef[] = [
   { key: "ro2_out_avg_power", label: "Average power", unit: "W/kg", digits: 1, better: "high" },
   { key: "ro2_turn_time", group: "Change of direction: combined, 5 m in + 5 m out", label: "Turn time", unit: "s", digits: 2, better: "low" },
   { key: "ro2_cod_avg_force", label: "Average force", unit: "N/kg", digits: 1, better: "high" },
-  { key: "ro2_run2_top_speed", group: "Second run", label: "Max velocity (cable assisted)", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
+  { key: "ro2_run2_top_speed", group: "Run back", label: "Max velocity (cable assisted)", unit: "km/h", digits: 1, better: "high", scale: 3.6 },
   { key: "ro2_turn_accel", label: "Max acceleration", unit: "m/s²", digits: 2, better: "high" },
 ];
 

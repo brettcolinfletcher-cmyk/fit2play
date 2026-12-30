@@ -210,12 +210,12 @@ describe("CSV", () => {
     expect(rows).toHaveLength(4);
     expect(rows[0]).toMatchObject({
       Player: "A",
-      Run: 1,
+      Effort: 1,
       Side: "left",
       Pads: "without",
       Counted: "yes",
       "Total time (s)": 8.123,
-      "Start: Max velocity, first run (km/h)": 21.6,
+      "Start: Max velocity, run to turn (km/h)": 21.6,
       "5 m in: Average deceleration force (N/kg)": 4,
       "5 m in: Average deceleration force (N)": 240,
       "Deceleration: Peak force (N)": 360,

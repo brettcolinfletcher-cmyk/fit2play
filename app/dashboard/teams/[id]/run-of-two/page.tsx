@@ -174,15 +174,15 @@ export default function TeamRunOfTwoPage() {
                   </select>
                 </label>
               ) : null}
-              <Seg label="Runs" value={kit} onChange={setKit} options={[{ v: "no_pads", label: "Without pads" }, { v: "pads", label: "With pads" }]} />
+              <Seg label="Efforts" value={kit} onChange={setKit} options={[{ v: "no_pads", label: "Without pads" }, { v: "pads", label: "With pads" }]} />
               <Seg label="Force and power" value={size} onChange={setSize} options={[{ v: "perKg", label: "Per kg" }, { v: "total", label: "Total" }]} />
             </div>
             {unset.length ? (
               <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                Some runs aren&apos;t marked with or without pads, so they are left out: {unset.join(", ")}. Set them on the player&apos;s page.
+                Some efforts aren&apos;t marked with or without pads, so they are left out: {unset.join(", ")}. Set them on the player&apos;s page.
               </p>
             ) : null}
-            {missed.length ? <p className="mt-3 text-xs text-slate-500">No runs on this day: {missed.join(", ")}.</p> : null}
+            {missed.length ? <p className="mt-3 text-xs text-slate-500">No efforts on this day: {missed.join(", ")}.</p> : null}
 
             <RunOfTwoSquadView players={players} kit={kit} onKit={setKit} total={size === "total"} />
 

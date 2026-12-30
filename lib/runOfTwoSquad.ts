@@ -46,7 +46,7 @@ export const RO2_HEADLINES: { key: string; label: string }[] = [
   { key: "ro2_time", label: "Total time" },
   { key: "ro2_0_10m_time", label: "0–10 m" },
   { key: "ro2_turn_time", label: "Turn time" },
-  { key: "ro2_run1_top_speed", label: "Max velocity, first run" },
+  { key: "ro2_run1_top_speed", label: "Max velocity, run to turn" },
 ];
 
 /** Short table columns, in running order. The full list is RO2_METRICS. */
@@ -161,7 +161,7 @@ export function padsChange(players: RunOfTwoPlayer[], metric: RunOfTwoMetricDef)
 /** Parts of the run the pads can cost, in running order. Fixed distances, so bat reach doesn't matter. */
 export const PADS_PARTS: { key: string; label: string }[] = [
   { key: "ro2_0_10m_time", label: "0–10 m time" },
-  { key: "ro2_run1_top_speed", label: "Max velocity, first run" },
+  { key: "ro2_run1_top_speed", label: "Max velocity, run to turn" },
   { key: "ro2_turn_in_time", label: "5 m in: time" },
   { key: "ro2_in_avg_force", label: "5 m in: average force" },
   { key: "ro2_turn_out_time", label: "5 m out: time" },
@@ -423,7 +423,7 @@ export function squadFindings(players: RunOfTwoPlayer[]): string[] {
     const a = averageDistance(players, "no_pads");
     const b = averageDistance(players, "pads");
     if (a != null && b != null && a - b >= 0.3) {
-      text += ` The runs with pads were also ${(a - b).toFixed(1)} m shorter, most likely because the bat lets players turn earlier, so the real cost is higher than the total time shows.`;
+      text += ` The efforts with pads were also ${(a - b).toFixed(1)} m shorter, most likely because the bat lets players turn earlier, so the real cost is higher than the total time shows.`;
     }
     out.push(text);
   }
@@ -457,12 +457,12 @@ export function playerFindings(p: RunOfTwoPlayer): string[] {
   if (c) {
     const same = Math.abs(c.diff) < 0.005;
     let text = same
-      ? `The best run was the same with and without pads (${s2(c.with)}).`
-      : `The best run was ${s2(Math.abs(c.diff))} ${c.diff > 0 ? "slower" : "quicker"} with pads (${c.without.toFixed(2)} to ${s2(c.with)}).`;
+      ? `The best effort was the same with and without pads (${s2(c.with)}).`
+      : `The best effort was ${s2(Math.abs(c.diff))} ${c.diff > 0 ? "slower" : "quicker"} with pads (${c.without.toFixed(2)} to ${s2(c.with)}).`;
     const a = averageDistance([p], "no_pads");
     const b = averageDistance([p], "pads");
     if (a != null && b != null && a - b >= 0.3) {
-      text += ` The runs with pads were ${(a - b).toFixed(1)} m shorter, most likely because the bat lets the turn happen earlier, so compare the 0–10 m and turn times too.`;
+      text += ` The efforts with pads were ${(a - b).toFixed(1)} m shorter, most likely because the bat lets the turn happen earlier, so compare the 0–10 m and turn times too.`;
     }
     out.push(text);
   }
@@ -491,12 +491,12 @@ const CSV_PREFIX: [RegExp, string][] = [
   [/combined/, "Turn, 5 m in + 5 m out: "],
   [/5 m in$/, "5 m in: "],
   [/5 m out$/, "5 m out: "],
-  [/^Second run/, "Second run: "],
+  [/^Run back/, "Run back: "],
 ];
 
 /**
- * One row per run, in the order they were done, with every measure in the units
- * the page shows and force and power both per kg and total. Runs left out by
+ * One row per effort, in the order they were done, with every measure in the units
+ * the page shows and force and power both per kg and total. Efforts left out by
  * staff stay in, marked "no" under Counted.
  */
 export function runOfTwoCsvRows(players: RunOfTwoPlayer[]): Record<string, string | number | null>[] {
@@ -517,7 +517,7 @@ export function runOfTwoCsvRows(players: RunOfTwoPlayer[]): Record<string, strin
       const row: Record<string, string | number | null> = {
         Player: p.name,
         Date: p.day.date,
-        Run: i + 1,
+        Effort: i + 1,
         Side: r.side,
         Pads: r.kit == null ? null : r.kit === "pads" ? "with" : "without",
         Counted: r.excluded ? "no" : "yes",

@@ -169,7 +169,7 @@ export default function RunOfTwoSquadPdf({
   generated: string;
 }) {
   const profiles = playerProfiles(players);
-  const runs = players.reduce((n, p) => n + p.day.reps.filter((r) => !r.excluded).length, 0);
+  const efforts = players.reduce((n, p) => n + p.day.reps.filter((r) => !r.excluded).length, 0);
   const kitUsed = KITS.filter((k) => players.some((p) => playerValue(p, ro2Metric("ro2_time"), k) != null));
   const sideW = (515 - NAME_W) / SIDE_GAP_METRICS.length;
   return (
@@ -177,7 +177,7 @@ export default function RunOfTwoSquadPdf({
       title={teamName}
       type="Run Between Wickets Squad Report (run of 2)"
       meta={dateLabel}
-      pills={[{ label: "Players", value: String(players.length) }, { label: "Runs", value: String(runs) }]}
+      pills={[{ label: "Players", value: String(players.length) }, { label: "Efforts", value: String(efforts) }]}
       generated={generated}
     >
       {comment ? (
@@ -199,8 +199,8 @@ export default function RunOfTwoSquadPdf({
       />
       <View style={{ marginTop: 8 }}>
         <PdfRunCurveChart
-          title="Squad average speed through the run"
-          caption="Each player's fastest run, lined up at the turn. The cable helps on the way back, so expect a higher speed after the turn."
+          title="Squad average speed through the run of 2"
+          caption="Each player's fastest effort, lined up at the turn. The cable helps on the run back, so expect a higher speed after the turn."
           unit="km/h"
           lines={KITS.map((k) => ({ name: KIT_LABEL[k], ...KIT_LINE[k], points: averageCurve(players, k, "speed") }))}
         />
@@ -229,7 +229,7 @@ export default function RunOfTwoSquadPdf({
         </Text>
       </View>
       <Text style={shell.note}>
-        Best run of the day for each measure, quickest total time first. 5 m in and 5 m out are the last 5 m into the turn and
+        Best effort of the day for each measure, quickest total time first. 5 m in and 5 m out are the last 5 m into the turn and
         the first 5 m out of it. Forces are the player&apos;s own, worked out from speed and body weight.
       </Text>
 
@@ -270,8 +270,8 @@ export default function RunOfTwoSquadPdf({
           </View>
         ))}
         <Text style={shell.note}>
-          L or R is the better side and by how much, averaged across the runs with and without pads. Highlighted = the same side
-          was better both times and by more than normal variation. With one run per side in each kit, treat these as a reason to
+          L or R is the better side and by how much, averaged across the efforts with and without pads. Highlighted = the same side
+          was better both times and by more than normal variation. With one effort per side in each kit, treat these as a reason to
           retest, not a finding. Best part and work on compare each player with this squad only (start, max velocity, into the
           turn, out of the turn); a dash means close to the squad average.
         </Text>

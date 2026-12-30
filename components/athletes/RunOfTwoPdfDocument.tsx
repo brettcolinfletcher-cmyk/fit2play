@@ -20,13 +20,13 @@ export default function RunOfTwoPdfDocument({
   clinicalNote: string | null;
   generated: string;
 }) {
-  const runs = player.day.reps.filter((r) => !r.excluded).length;
+  const efforts = player.day.reps.filter((r) => !r.excluded).length;
   return (
     <PdfReportShell
       title={player.name}
       type="Run Between Wickets Report (run of 2)"
       meta={`Tested ${pdfDay(player.day.date)}`}
-      pills={[...(teamName ? [{ label: "Team", value: teamName }] : []), { label: "Runs", value: String(runs) }]}
+      pills={[...(teamName ? [{ label: "Team", value: teamName }] : []), { label: "Efforts", value: String(efforts) }]}
       generated={generated}
     >
       {comment ? (

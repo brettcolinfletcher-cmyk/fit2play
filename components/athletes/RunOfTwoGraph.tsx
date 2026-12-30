@@ -195,7 +195,7 @@ export function RunOfTwoGraphView({ day, rows }: { day: RunOfTwoDay; rows: Serie
       {!hasValues ? (
         <p className="mt-4 text-xs text-slate-500">
           {lines.length === 0
-            ? "No runs to show for this choice. Check the kit is set for each run below."
+            ? "No efforts to show for this choice. Check the kit is set for each effort below."
             : "Force and power need the player's body weight."}
         </p>
       ) : (
@@ -270,9 +270,9 @@ export function RunOfTwoGraphView({ day, rows }: { day: RunOfTwoDay; rows: Serie
         </ZoomableChart>
       )}
       <p className="mt-2 text-xs text-slate-500">
-        Fastest run of the day for each line, smoothed.{" "}
+        Fastest effort of the day for each line, smoothed.{" "}
         {metric === "speed"
-          ? "The cable resists the first run and helps on the way back, so expect a higher speed after the turn."
+          ? "The cable resists the run to the turn and helps on the run back, so expect a higher speed after the turn."
           : "Above zero is speeding up, below zero is braking."}
       </p>
     </div>

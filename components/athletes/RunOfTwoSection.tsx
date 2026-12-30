@@ -40,7 +40,7 @@ const HEADLINES: { key: string; label: string }[] = [
   { key: "ro2_time", label: "Total time" },
   { key: "ro2_0_10m_time", label: "0–10 m" },
   { key: "ro2_turn_time", label: "Turn time" },
-  { key: "ro2_run1_top_speed", label: "Max velocity, first run" },
+  { key: "ro2_run1_top_speed", label: "Max velocity, run to turn" },
 ];
 
 const fmt = (v: number | null, digits: number) => (v == null ? "—" : v.toFixed(digits));
@@ -79,7 +79,7 @@ export default function RunOfTwoSection({
         <div>
           <h2 className="text-sm font-semibold uppercase tracking-wide text-lime-300">{RO2_TITLE}</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Best rep of the day. Left and right are the starting foot and turning side. L/R gap shows the better side
+            Best effort of the day. Left and right are the starting foot and turning side. L/R gap shows the better side
             and by how much. Turn time is measured either side of where the player turned, so bat reach doesn&apos;t change it.
           </p>
         </div>
@@ -108,13 +108,13 @@ export default function RunOfTwoSection({
 
       {unset > 0 ? (
         <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-400">
-          {day.reps.length === 1 ? "1 run" : `${day.reps.length} runs`} on this day, so with and without pads can&apos;t
-          be worked out from the order (it needs four). Set the kit for the runs marked &quot;Not set&quot; below.
+          {day.reps.length === 1 ? "1 effort" : `${day.reps.length} efforts`} on this day, so with and without pads can&apos;t
+          be worked out from the order (it needs four). Set the kit for the efforts marked &quot;Not set&quot; below.
         </p>
       ) : null}
       {incomplete ? (
         <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-400">
-          Some runs only have one length recorded, so they have no total time.
+          Some efforts only have one length recorded, so they have no total time.
         </p>
       ) : null}
 
@@ -139,7 +139,7 @@ export default function RunOfTwoSection({
               </dl>
               <p className="mt-2 text-xs text-slate-500">
                 {diff == null
-                  ? "Needs a run in each kit"
+                  ? "Needs an effort in each kit"
                   : `Pads ${diff > 0 ? "+" : ""}${diff.toFixed(m.digits)} ${m.unit}`}
               </p>
             </div>
@@ -244,9 +244,9 @@ export default function RunOfTwoSection({
           </tbody>
         </table>
         <p className="mt-4 text-xs text-slate-500">
-          Left and right compare the two turning directions, not one leg in isolation: both legs work in every run.
+          Left and right compare the two turning directions, not one leg in isolation: both legs work in every effort.
           Force and power are worked out from speed and body weight
-          {day.massKg ? ` (${day.massKg.toFixed(1)} kg)` : ""}. With one run per side, treat a left/right gap as
+          {day.massKg ? ` (${day.massKg.toFixed(1)} kg)` : ""}. With one effort per side, treat a left/right gap as
           normal variation when it is under about 10% for the 5 m in and 5 m out averages, or under about 20% for peak
           forces and the deceleration numbers. A shorter deceleration time only means better braking when the top speed
           is similar.
@@ -255,7 +255,7 @@ export default function RunOfTwoSection({
 
       <details className="mt-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4" open={unset > 0}>
         <summary className="cursor-pointer text-xs font-medium text-slate-400">
-          Runs in order ({day.reps.length}), change kit or leave one out
+          Efforts in order ({day.reps.length}), change kit or leave one out
         </summary>
         <ul className="mt-3 space-y-2">
           {day.reps.map((r, i) => {
@@ -264,10 +264,10 @@ export default function RunOfTwoSection({
             return (
               <li key={id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                 <span className={r.excluded ? "line-through" : undefined}>
-                  Run {i + 1} · {r.side ?? "side not set"} · {fmt(r.values.ro2_time ?? null, 2)} s
+                  Effort {i + 1} · {r.side ?? "side not set"} · {fmt(r.values.ro2_time ?? null, 2)} s
                 </span>
                 <select
-                  aria-label={`Kit for run ${i + 1}`}
+                  aria-label={`Kit for effort ${i + 1}`}
                   disabled={saving === id || r.repIndex == null}
                   value={r.excluded ? "exclude" : r.setByStaff && r.kit ? r.kit : "auto"}
                   onChange={(e) => void change(r, e.target.value)}

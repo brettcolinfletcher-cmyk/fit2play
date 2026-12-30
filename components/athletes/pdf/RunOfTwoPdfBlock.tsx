@@ -60,7 +60,7 @@ export function PdfHeadlineTiles({
                 ))}
               </View>
               <Text style={{ fontSize: 6.5, color: "#6b7280", marginTop: 3 }}>
-                {diff == null ? "Needs a run in each kit" : `Pads ${signed(diff, m.digits)} ${m.unit}`}
+                {diff == null ? "Needs an effort in each kit" : `Pads ${signed(diff, m.digits)} ${m.unit}`}
               </Text>
             </View>
           </View>
@@ -206,8 +206,8 @@ export default function RunOfTwoPdfBlock({
       <View style={{ marginTop: 8 }}>
         {both ? (
           <PdfRunCurveChart
-            title="Speed through the run: with and without pads"
-            caption="Fastest run of the day in each. The cable helps on the way back, so expect a higher speed after the turn."
+            title="Speed through the run of 2: with and without pads"
+            caption="Fastest effort of the day in each. The cable helps on the run back, so expect a higher speed after the turn."
             unit="km/h"
             heightPt={short ? 130 : 145}
             lines={curveLines(KITS.map((k) => ({ name: KIT_LABEL[k], ...KIT_LINE[k], curve: fastestCurve(player, k) })))}
@@ -215,8 +215,8 @@ export default function RunOfTwoPdfBlock({
         ) : null}
         {!short || !both ? (
           <PdfRunCurveChart
-            title={`Speed through the run: left vs right, ${KIT_LABEL[kit].toLowerCase()}`}
-            caption="Fastest run of the day on each side. Side = starting foot and turning direction."
+            title={`Speed through the run of 2: left vs right, ${KIT_LABEL[kit].toLowerCase()}`}
+            caption="Fastest effort of the day on each side. Side = starting foot and turning direction."
             unit="km/h"
             heightPt={145}
             lines={curveLines([
@@ -231,7 +231,7 @@ export default function RunOfTwoPdfBlock({
       <Text style={shell.note}>
         Left and right compare the two turning directions, not one leg in isolation. Force and power are worked out from
         speed and body weight{player.day.massKg ? ` (${player.day.massKg.toFixed(1)} kg)` : ""}: per kg on top, total
-        underneath. With one run per side, a left/right gap under about 10% on the 5 m averages, or 20% on peak forces and
+        underneath. With one effort per side, a left/right gap under about 10% on the 5 m averages, or 20% on peak forces and
         deceleration, is normal variation.
       </Text>
     </View>

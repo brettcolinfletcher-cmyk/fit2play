@@ -73,7 +73,7 @@ function Headlines({ players }: { players: RunOfTwoPlayer[] }) {
               })}
             </dl>
             <p className="mt-2 text-xs text-slate-500">
-              {change ? `Pads ${signed(change.diff, m.digits)} ${m.unit}, worse in ${change.worseCount} of ${change.n}` : "Needs runs in each kit"}
+              {change ? `Pads ${signed(change.diff, m.digits)} ${m.unit}, worse in ${change.worseCount} of ${change.n}` : "Needs efforts in each kit"}
             </p>
           </div>
         );
@@ -89,9 +89,9 @@ function PadsCost({ players }: { players: RunOfTwoPlayer[] }) {
   });
   const max = Math.max(5, ...rows.map((r) => Math.abs(r.c.worsePct)));
   return (
-    <Card title="What the pads cost" subtitle="Squad average, players with runs both ways">
+    <Card title="What the pads cost" subtitle="Squad average, players with efforts both ways">
       {rows.length === 0 ? (
-        <p className="mt-3 text-xs text-slate-500">Needs players with runs both with and without pads.</p>
+        <p className="mt-3 text-xs text-slate-500">Needs players with efforts both with and without pads.</p>
       ) : (
         <ul className="mt-4 space-y-3">
           {rows.map(({ key, label, c }) => (
@@ -160,8 +160,8 @@ function CompareRuns({ players, kit }: { players: RunOfTwoPlayer[]; kit: Kit }) 
 
   return (
     <Card
-      title="Compare runs"
-      subtitle={`Each player's fastest run ${KIT_LABEL[kit].toLowerCase()}, lined up at the turn. Dashed = with pads.`}
+      title="Compare efforts"
+      subtitle={`Each player's fastest effort ${KIT_LABEL[kit].toLowerCase()}, lined up at the turn. Dashed = with pads.`}
       right={<Seg value={metric} onChange={setMetric} options={CURVES.map((c) => ({ v: c.v, label: c.label }))} />}
     >
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
@@ -204,7 +204,7 @@ function CompareRuns({ players, kit }: { players: RunOfTwoPlayer[]; kit: Kit }) 
         ))}
       </div>
       {data.length === 0 ? (
-        <p className="mt-4 text-xs text-slate-500">No graph data for these runs.</p>
+        <p className="mt-4 text-xs text-slate-500">No graph data for these efforts.</p>
       ) : (
         <ZoomableChart title={`Run between wickets: ${metric} (${unit})`} height={280} className="mt-2">
           {(height) => (
@@ -266,7 +266,7 @@ function CompareRuns({ players, kit }: { players: RunOfTwoPlayer[]; kit: Kit }) 
       )}
       <p className="mt-2 text-[0.7rem] text-slate-400">
         {metric === "speed"
-          ? "The cable resists the first run and helps on the way back, so expect a higher speed after the turn."
+          ? "The cable resists the run to the turn and helps on the run back, so expect a higher speed after the turn."
           : "Above zero is speeding up, below zero is braking."}
       </p>
     </Card>
@@ -288,7 +288,7 @@ const GROUPS: { v: string; label: string; metrics: { m: RunOfTwoMetricDef; label
     "Change of direction: 5 m in": "5 m in",
     "Change of direction: 5 m out": "5 m out",
     "Change of direction: combined, 5 m in + 5 m out": "Turn combined",
-    "Second run": "Second run",
+    "Run back": "Run back",
   };
   for (const m of RO2_METRICS) {
     if (m.group) out.push({ v: m.group, label: short[m.group] ?? m.group, metrics: [] });
@@ -339,8 +339,8 @@ function SquadResults({ players, kit, onKit, total }: Props) {
       title="Squad results"
       subtitle={
         show === "results"
-          ? `Best run of the day ${KIT_LABEL[kit].toLowerCase()}. Click a column to sort, a name to open the player.`
-          : "Best run with pads minus best run without. Click a column to sort."
+          ? `Best effort of the day ${KIT_LABEL[kit].toLowerCase()}. Click a column to sort, a name to open the player.`
+          : "Best effort with pads minus best effort without. Click a column to sort."
       }
       right={
         <Seg<Kit | "change">
@@ -465,7 +465,7 @@ function StartVsTurn({ players, kit }: { players: RunOfTwoPlayer[]; kit: Kit }) 
 function SidesTable({ players }: { players: RunOfTwoPlayer[] }) {
   const profiles = playerProfiles(players);
   return (
-    <Card title="Left vs right, best and weakest part" subtitle="Averaged across the runs with and without pads">
+    <Card title="Left vs right, best and weakest part" subtitle="Averaged across the efforts with and without pads">
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[760px] text-xs">
           <thead>
@@ -503,7 +503,7 @@ function SidesTable({ players }: { players: RunOfTwoPlayer[] }) {
       </div>
       <p className="mt-3 text-[0.7rem] text-slate-500">
         L or R is the better side and by how much. Highlighted = the same side was better both with and without pads, by more
-        than normal variation. With one run per side in each kit, treat these as a reason to retest, not a finding. Best part
+        than normal variation. With one effort per side in each kit, treat these as a reason to retest, not a finding. Best part
         and work on compare each player with this squad only (start, max velocity, into the turn, out of the turn); a dash
         means close to the squad average.
       </p>
