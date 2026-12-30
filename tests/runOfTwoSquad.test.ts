@@ -151,6 +151,17 @@ describe("player profiles", () => {
     expect(by.Slow).toMatchObject({ strongest: "Out of the turn", weakest: "Start" });
     expect(by.a).toMatchObject({ strongest: "Even", weakest: "Even" });
   });
+  it("lists near ties together instead of picking one", () => {
+    const base = { ro2_0_10m_time: 2.4, ro2_turn_in_time: 1.3, ro2_turn_out_time: 1.4 };
+    const mk = (name: string, v: V) => player(name, [v, v, v, v]);
+    const group = [
+      mk("Tie", { ro2_0_10m_time: 2.6, ro2_turn_in_time: 1.2, ro2_turn_out_time: 1.6 }),
+      ...["a", "b", "c", "d", "e"].map((n) => mk(n, base)),
+    ];
+    const tie = playerProfiles(group)[0]!;
+    expect(tie.weakest).toMatch(/^(Start, out of the turn|Out of the turn, start)$/);
+    expect(tie.strongest).toBe("Into the turn");
+  });
   it("has nothing to compare in a small group", () => {
     expect(playerProfiles(squad.slice(0, 3)).every((p) => p.strongest == null && p.parts.every((x) => x == null))).toBe(true);
   });

@@ -498,8 +498,8 @@ function PartsTable({ players }: { players: RunOfTwoPlayer[] }) {
                     {x ? ordinal(x.rank) : "—"}
                   </td>
                 ))}
-                <td className="whitespace-nowrap py-1.5 pl-4 text-slate-700">{p.strongest ?? "—"}</td>
-                <td className="whitespace-nowrap py-1.5 pl-4 text-slate-700">{p.weakest ?? "—"}</td>
+                <td className="py-1.5 pl-4 text-slate-700">{p.strongest ?? "—"}</td>
+                <td className="py-1.5 pl-4 text-slate-700">{p.weakest ?? "—"}</td>
               </tr>
             ))}
           </tbody>
@@ -507,8 +507,8 @@ function PartsTable({ players }: { players: RunOfTwoPlayer[] }) {
       </div>
       <p className="mt-3 text-[0.7rem] text-slate-500">
         Same colours as the squad results: green is better than the squad average, red is worse. Strongest and weakest compare a
-        player&apos;s own parts, so a quick player&apos;s weakest part can still be green. &quot;Even&quot; means there is little
-        between them.
+        player&apos;s own parts, so a quick player&apos;s weakest part can still be green. Parts too close to
+        separate are listed together. &quot;Even&quot; means there is little between all of them.
       </p>
     </Card>
   );

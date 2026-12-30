@@ -237,13 +237,18 @@ export const RUN_PARTS: { key: string; label: string }[] = [
 
 /** A player whose parts all sit within this many standard deviations of each other has no strong or weak one. */
 const EVEN_SD = 0.5;
+/** Parts this close to the strongest (or weakest) one share the label: too close to pick between. */
+const TIE_SD = 0.25;
 
 export type PlayerProfile = {
   athleteId: string;
   name: string;
   /** In RUN_PARTS order. Null when there is nothing to compare. */
   parts: ({ z: number; rank: number } | null)[];
-  /** Best and worst of her own parts, each judged against the squad. "Even" when there's little between them. */
+  /**
+   * Best and worst of her own parts, each judged against the squad. Near ties are
+   * listed together ("Start, max velocity"). "Even" when there's little between them all.
+   */
   strongest: string | null;
   weakest: string | null;
 };
@@ -278,10 +283,15 @@ export function playerProfiles(players: RunOfTwoPlayer[]): PlayerProfile[] {
       athleteId: p.athleteId,
       name: p.name,
       parts,
-      strongest: !compare ? null : even ? "Even" : top.label,
-      weakest: !compare ? null : even ? "Even" : low.label,
+      strongest: !compare ? null : even ? "Even" : list(known.filter((x) => top.z - x.z < TIE_SD)),
+      weakest: !compare ? null : even ? "Even" : list(known.filter((x) => x.z - low.z < TIE_SD).reverse()),
     };
   });
+}
+
+/** "Out of the turn, start": the first one keeps its capital. */
+function list(parts: { label: string }[]): string {
+  return parts.map((x, i) => (i ? x.label.charAt(0).toLowerCase() + x.label.slice(1) : x.label)).join(", ");
 }
 
 export function ordinal(n: number): string {

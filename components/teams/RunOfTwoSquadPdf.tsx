@@ -32,7 +32,7 @@ import {
 
 const NAME_W = 101;
 /** Column widths of the last table: 515 pt in all. */
-const PW = { name: 89, part: 41, text: 59, side: 36 };
+const PW = { name: 87, part: 38, text: 66, side: 36 };
 const th = { fontSize: 6.5, fontWeight: 700 as const, color: "#6b7280", paddingVertical: 4, paddingHorizontal: 2 };
 const td = { fontSize: 8, paddingVertical: 3, paddingHorizontal: 2 };
 const row = { flexDirection: "row" as const, borderBottomWidth: 0.5, borderBottomColor: "#e5e7eb" };
@@ -288,7 +288,7 @@ export default function RunOfTwoSquadPdf({
         ))}
         <Text style={shell.note}>
           Averaged across the efforts with and without pads. Strongest and weakest compare a player&apos;s own parts, so a quick
-          player&apos;s weakest part can still be green. Better side: coloured when the same side was better both with and without
+          player&apos;s weakest part can still be green; parts too close to separate are listed together. Better side: coloured when the same side was better both with and without
           pads by more than normal variation (blue left, lime right). 0–10 m compares the starting foot, the turn compares turning
           direction. With one effort per side in each kit, treat these as a reason to retest, not a finding.
         </Text>
