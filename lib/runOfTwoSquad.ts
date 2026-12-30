@@ -5,6 +5,7 @@ import {
   KIT_LABEL,
   RO2_METRICS,
   runOfTwoCurve,
+  totalUnit,
   type CurveMetric,
   type Kit,
   type RunOfTwoCurvePoint,
@@ -458,4 +459,58 @@ export function playerFindings(p: RunOfTwoPlayer): string[] {
   if (sides.length) out.push(`The same side was better with and without pads for: ${sides.join("; ")}. Retest before acting on it.`);
   else if (bothKits) out.push("No left/right difference was clear both with and without pads.");
   return out;
+}
+
+// ─── CSV ─────────────────────────────────────────────────────────────────────
+
+const CSV_PREFIX: [RegExp, string][] = [
+  [/^Start/, "Start: "],
+  [/^Deceleration/, "Deceleration: "],
+  // First, as its heading ends with "5 m out" too.
+  [/combined/, "Turn, 5 m in + 5 m out: "],
+  [/5 m in$/, "5 m in: "],
+  [/5 m out$/, "5 m out: "],
+  [/^Second run/, "Second run: "],
+];
+
+/**
+ * One row per run, in the order they were done, with every measure in the units
+ * the page shows and force and power both per kg and total. Runs left out by
+ * staff stay in, marked "no" under Counted.
+ */
+export function runOfTwoCsvRows(players: RunOfTwoPlayer[]): Record<string, string | number | null>[] {
+  const round = (v: number, digits = 3) => Number(v.toFixed(digits));
+  const plain = (t: string) => t.replace(/–/g, "-").replace(/²/g, "2");
+  const seen = new Set<string>();
+  let prefix = "";
+  const cols = RO2_METRICS.flatMap((m) => {
+    if (m.group) prefix = CSV_PREFIX.find(([re]) => re.test(m.group!))?.[1] ?? "";
+    // 1080's max decel is in the table twice, under two headings.
+    if (seen.has(m.key)) return [];
+    seen.add(m.key);
+    return [{ m, name: plain(prefix + m.label) }];
+  });
+  return players.flatMap((p) =>
+    p.day.reps.map((r, i) => {
+      const kg = p.day.massKg;
+      const row: Record<string, string | number | null> = {
+        Player: p.name,
+        Date: p.day.date,
+        Run: i + 1,
+        Side: r.side,
+        Pads: r.kit == null ? null : r.kit === "pads" ? "with" : "without",
+        Counted: r.excluded ? "no" : "yes",
+        "Body weight (kg)": kg,
+        "Distance (m)": r.values.ro2_distance == null ? null : round(r.values.ro2_distance, 2),
+      };
+      for (const { m, name } of cols) {
+        const raw = r.values[m.key];
+        const v = raw == null ? null : raw * (m.scale ?? 1);
+        row[`${name} (${plain(m.unit)})`] = v == null ? null : round(v);
+        const whole = totalUnit(m);
+        if (whole) row[`${name} (${whole})`] = v == null || !kg ? null : round(v * kg, 1);
+      }
+      return row;
+    })
+  );
 }

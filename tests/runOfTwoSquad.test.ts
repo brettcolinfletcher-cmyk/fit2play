@@ -9,6 +9,7 @@ import {
   playerProfiles,
   playerValue,
   ro2Metric,
+  runOfTwoCsvRows,
   sideResult,
   sideText,
   squadColumn,
@@ -180,5 +181,34 @@ describe("picking the day", () => {
     const s = { session_id: "s-A", rep_index: 1, legs: [], mass_kg: "71.3" };
     expect(withBodyMass(d, [s]).massKg).toBe(71.3);
     expect(withBodyMass(d, [{ ...s, session_id: "other" }]).massKg).toBeNull();
+  });
+});
+
+describe("CSV", () => {
+  it("has one row per run in page units, per kg and total, and keeps left-out runs marked", () => {
+    const p = player("A", [{ ro2_time: 8.1234, ro2_run1_top_speed: 6, ro2_in_avg_force: 4, ro2_decel_peak_force: 6 }, { ro2_time: 8 }, {}, {}], 60);
+    p.day.reps[1]!.excluded = true;
+    const rows = runOfTwoCsvRows([p]);
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toMatchObject({
+      Player: "A",
+      Run: 1,
+      Side: "left",
+      Pads: "without",
+      Counted: "yes",
+      "Total time (s)": 8.123,
+      "Start: Max velocity, first run (km/h)": 21.6,
+      "5 m in: Average deceleration force (N/kg)": 4,
+      "5 m in: Average deceleration force (N)": 240,
+      "Deceleration: Peak force (N)": 360,
+    });
+    expect(Object.keys(rows[0]!)).toEqual(expect.arrayContaining(["Turn, 5 m in + 5 m out: Turn time (s)", "5 m out: Time (s)"]));
+    expect(rows[1]!.Counted).toBe("no");
+    expect(rows[2]).toMatchObject({ Pads: "with", "Total time (s)": null });
+    expect(Object.keys(rows[0]!).join("")).toMatch(/^[\x20-\x7e]+$/);
+  });
+  it("leaves totals blank without a body weight", () => {
+    const [row] = runOfTwoCsvRows([player("A", [{ ro2_in_avg_force: 4 }, {}, {}, {}], null)]);
+    expect(row!["5 m in: Average deceleration force (N)"]).toBeNull();
   });
 });

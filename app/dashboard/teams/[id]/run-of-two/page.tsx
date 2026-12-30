@@ -8,10 +8,12 @@ import { Seg } from "@/components/teamGps/ui";
 import RunOfTwoSquadView from "@/components/teams/RunOfTwoSquadView";
 import { downloadBlob } from "@/lib/generateAthletePdf";
 import { generateRunOfTwoPdfBlob, generateSquadRunOfTwoPdfBlob, runOfTwoFileName } from "@/lib/generateRunOfTwoPdf";
+import { toCsv } from "@/lib/csv";
 import { formatChartAxisDate } from "@/lib/reportCore";
 import { perthToday } from "@/lib/retestDue";
 import type { Kit } from "@/lib/runOfTwo";
 import { loadTeamRunOfTwo, playersOn, squadAverages, type RunOfTwoTeamData } from "@/lib/runOfTwoReportData";
+import { runOfTwoCsvRows } from "@/lib/runOfTwoSquad";
 import { useRequireDashboardStaff } from "@/lib/useRequireDashboardStaff";
 
 const LATEST = "latest";
@@ -69,6 +71,13 @@ export default function TeamRunOfTwoPage() {
     }
   }
 
+  function csv() {
+    if (!data) return;
+    // The mark at the start makes Excel read accented names correctly.
+    const blob = new Blob(["\uFEFF" + toCsv(runOfTwoCsvRows(players))], { type: "text/csv;charset=utf-8" });
+    downloadBlob(blob, runOfTwoFileName(data.team.name, date ?? perthToday()).replace(/\.pdf$/, ".csv"));
+  }
+
   async function playerPdfs() {
     if (!data) return;
     setPdfError(null);
@@ -115,6 +124,14 @@ export default function TeamRunOfTwoPage() {
           {players.length ? (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {busy ? <span className="text-slate-500" role="status">{busy}</span> : null}
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={csv}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-medium text-slate-700 hover:border-slate-400 disabled:opacity-50"
+              >
+                Download CSV
+              </button>
               <button
                 type="button"
                 disabled={!!busy}

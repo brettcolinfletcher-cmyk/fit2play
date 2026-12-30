@@ -71,7 +71,7 @@ Written only by `lib/sync/motion1080Sync.ts` (logic in `lib/runOfTwo.ts`). Shutt
 ### Run between wickets reports
 
 - Player: Export PDF > "Run between wickets" (own report), or the "Include run between wickets" tick in "Best in range". Latest day in the date range.
-- Squad: `/dashboard/teams/[id]/run-of-two` (button on the team card once a member has a run of 2), with a squad PDF and a zip of player PDFs.
+- Squad: `/dashboard/teams/[id]/run-of-two` (button on the team card once a member has a run of 2), with a squad PDF, a zip of player PDFs and a CSV (one row per run, `runOfTwoCsvRows`).
 - All the sums are in `lib/runOfTwoSquad.ts`. The page and PDFs only lay them out.
 - Every number is the best run of the day per metric and kit. "Pads vs none" only counts players with both.
 - Runs with pads are about 1.2 m shorter (turning earlier with the bat), so total time understates the cost of pads. 0–10 m, 5 m in and 5 m out are fixed distances and compare fairly.
